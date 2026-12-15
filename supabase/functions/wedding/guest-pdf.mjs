@@ -1,20 +1,23 @@
-import { PDFDocument, StandardFonts, rgb } from 'npm:pdf-lib@1.17.1';
+import { PDFDocument, StandardFonts, clip, endPath, popGraphicsState, pushGraphicsState, rectangle, rgb } from 'npm:pdf-lib@1.17.1';
 
-const columns = [
-  [112, 'Guest name'], [102, 'Display name'], [96, 'City / State'], [86, 'Languages spoken'],
-  [84, 'Preferred language'], [120, 'Relationship'], [112, 'Plus-one'],
-];
+import { pdfPortrait } from './pdf-portraits.mjs';
 const languages = { en: 'English', es: 'Spanish' };
 const sides = { bride: 'Bride', groom: 'Groom', both: 'Both' };
 const ink = rgb(.14, .19, .16);
 const muted = rgb(.32, .37, .33);
-const headerBackground = rgb(.90, .93, .90);
-const alternateBackground = rgb(.97, .98, .97);
-const pageSize = [792, 612];
-const margin = 40;
-const lineHeight = 12;
-const fontSize = 9;
-const padding = 7;
+const border = rgb(.83, .87, .83);
+const portraitBackground = rgb(.91, .94, .90);
+const diningBackground = rgb(.94, .96, .93);
+const pageSize = [612, 792];
+const margin = 34;
+const cardWidth = pageSize[0] - 2 * margin;
+const padding = 14;
+const portraitWidth = 142;
+const portraitHeight = 146;
+const bodySize = 10;
+const bodyLeading = 13;
+const fieldGap = 14;
+const cardGap = 15;
 
 function supportedText(value, supported) {
   if (!value) return '';
@@ -26,7 +29,7 @@ function supportedText(value, supported) {
   }).join('');
 }
 
-function wrapText(text, font, width) {
+function wrapText(text, font, width, fontSize) {
   const lines = [];
   for (const paragraph of text.split('\n')) {
     let line = '';
@@ -58,84 +61,160 @@ function relationship(address) {
   return side ? title + ' (' + side + ')' : title;
 }
 
-function guestColumns(guest, displayName, address, companions) {
-  const display = displayName === guest.name ? '' : displayName;
+function profileDetails(address, companions, extended) {
   const spoken = (address.languagesSpoken ?? []).map(code => languages[code]).filter(Boolean);
   const preferred = spoken.length === 1 ? spoken[0] : languages[address.preferredLanguage];
-  return [
-    guest.name, display, [address.city, address.region].filter(Boolean).join(', '),
-    spoken.join(', '), preferred, relationship(address),
-    companions.map(person => person.companionName || 'Allowed').join(', '),
+  const details = [
+    ['City and state', [address.city, address.region].filter(Boolean).join(', ')],
+    ['Relationship', relationship(address)],
+    ['Languages spoken', spoken.join(', ')],
+    ['Preferred language', preferred],
   ];
+  if (!extended && companions.length) {
+    details.push(['Plus-one', companions.map(person => person.companionName || 'Allowed').join(', ')]);
+  }
+  return details;
 }
 
-export async function renderGuestPdf(invitations, addresses, mode) {
+export async function renderGuestPdf(invitations, addresses, mode, loadPhoto, logger = console) {
   const pdf = await PDFDocument.create();
-  pdf.setTitle('Wedding guest list - ' + (mode === 'extended' ? 'Extended' : 'Slim'));
+  const extended = mode === 'extended';
+  const title = 'Wedding guest cards';
+  pdf.setTitle(title + ' - ' + (extended ? 'Extended' : 'Slim'));
   const regular = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
   const supported = new Set(regular.getCharacterSet());
-  const totalWidth = columns.reduce((sum, [width]) => sum + width, 0);
   const count = invitations.reduce((sum, invitation) => sum + invitation.guests.filter(guest => !guest.plusOne).length, 0);
   const pages = [];
   let page;
   let cursor;
 
-  function text(value, x, y, options = {}) {
-    page.drawText(value, { x, y, font: options.font ?? regular, size: options.size ?? fontSize, color: options.color ?? ink });
+  const lines = (value, width, size = bodySize, font = regular) => wrapText(supportedText(value, supported), font, width, size);
+  function text(value, x, y, { font = regular, size = bodySize, color = ink } = {}) {
+    if (value) page.drawText(value, { x, y, font, size, color });
   }
-
-  function horizontalCells(draw) {
-    let x = margin;
-    columns.forEach(([width, title], index) => {
-      draw(x + padding, width, title, index);
-      x += width;
-    });
+  function textLines(values, x, y, leading, style) {
+    values.forEach((value, index) => text(value, x, y - index * leading, style));
   }
 
   function addPage() {
     page = pdf.addPage(pageSize);
     pages.push(page);
-    text('Wedding guest list', margin, 553, { font: bold, size: 23 });
-    text((mode === 'extended' ? 'Extended' : 'Slim') + '  |  ' + count + (count === 1 ? ' guest' : ' guests'), margin, 533, { color: muted });
-    page.drawRectangle({ x: margin, y: 496, width: totalWidth, height: 22, color: headerBackground });
-    horizontalCells((x, _width, title) => text(title, x, 504, { font: bold, size: 8 }));
-    cursor = 496;
+    text(title, margin, 741, { font: bold, size: 24 });
+    text((extended ? 'Extended' : 'Slim') + '  |  ' + count + (count === 1 ? ' guest' : ' guests'), margin, 720, { color: muted });
+    cursor = 700;
   }
 
-  function line(value, x, y, options) {
-    if (value) text(value, x, y, options);
+  function drawPortrait(image, name, x, top) {
+    if (image) {
+      const scale = Math.max(portraitWidth / image.width, portraitHeight / image.height);
+      const width = image.width * scale;
+      const height = image.height * scale;
+      page.pushOperators(pushGraphicsState(), rectangle(x, top - portraitHeight, portraitWidth, portraitHeight), clip(), endPath());
+      page.drawImage(image, { x: x + (portraitWidth - width) / 2, y: top - (height + portraitHeight) / 2, width, height });
+      page.pushOperators(popGraphicsState());
+      return;
+    }
+    page.drawRectangle({ x, y: top - portraitHeight, width: portraitWidth, height: portraitHeight, color: portraitBackground });
+    const initials = supportedText(name.trim().split(/\s+/).map(word => [...word][0]).filter(Boolean).slice(0, 2).join('').toUpperCase(), supported);
+    const size = 38;
+    text(initials, x + (portraitWidth - bold.widthOfTextAtSize(initials, size)) / 2,
+      top - (portraitHeight + size) / 2 + 4, { font: bold, size, color: muted });
+  }
+
+  function profileLayout(guest, displayName, address, companions) {
+    const width = cardWidth - portraitWidth - 3 * padding;
+    const fieldWidth = (width - fieldGap) / 2;
+    const name = lines(guest.name, width, 21, bold);
+    const alias = displayName && displayName !== guest.name ? lines('Goes by ' + displayName, width) : [];
+    const fields = profileDetails(address, companions, extended).map(([label, value]) => ({
+      label, value: lines(value || 'Not provided', fieldWidth),
+    }));
+    const rows = [];
+    for (let index = 0; index < fields.length; index += 2) {
+      const pair = fields.slice(index, index + 2);
+      rows.push({ pair, height: 23 + Math.max(...pair.map(field => field.value.length)) * bodyLeading });
+    }
+    const height = name.length * 25 + alias.length * bodyLeading + 11 + rows.reduce((sum, row) => sum + row.height, 0);
+    return { name, alias, rows, fieldWidth, height: Math.max(portraitHeight, height) + 2 * padding };
+  }
+
+  function diningLayout(guest, companions) {
+    if (!extended) return [];
+    const labelWidth = 150;
+    return [guest, ...companions].map((person, index) => {
+      const name = lines(index ? person.companionName || 'Plus-one' : person.name, labelWidth, 11, bold);
+      const meal = lines(person.meal || 'Meal not selected', labelWidth);
+      const notes = lines(person.dietary || 'Not provided', cardWidth - labelWidth - 3 * padding, bodySize, bold);
+      const roleHeight = index && person.companionName ? 12 : 0;
+      const height = Math.max(roleHeight + (name.length + meal.length) * bodyLeading, 13 + notes.length * bodyLeading) + 2 * padding;
+      return { name, meal, notes, labelWidth, roleHeight, height };
+    });
+  }
+
+  function drawCard(profile, dining, image, name) {
+    const profileBottom = cursor - profile.height;
+    const bottom = profileBottom - dining.reduce((sum, row) => sum + row.height, 0);
+    page.drawRectangle({ x: margin, y: bottom, width: cardWidth, height: cursor - bottom, color: rgb(1, 1, 1) });
+    drawPortrait(image, name, margin + padding, cursor - padding);
+    const x = margin + portraitWidth + 2 * padding;
+    let y = cursor - padding;
+    textLines(profile.name, x, y - 21, 25, { font: bold, size: 21 });
+    y -= profile.name.length * 25;
+    textLines(profile.alias, x, y - bodySize, bodyLeading, { color: muted });
+    y -= profile.alias.length * bodyLeading + 11;
+    for (const row of profile.rows) {
+      row.pair.forEach((field, column) => {
+        const offset = x + column * (profile.fieldWidth + fieldGap);
+        text(field.label, offset, y - 9, { size: 9, font: bold, color: muted });
+        textLines(field.value, offset, y - 23, bodyLeading);
+      });
+      y -= row.height;
+    }
+    let diningTop = profileBottom;
+    for (const row of dining) {
+      page.drawRectangle({ x: margin, y: diningTop - row.height, width: cardWidth, height: row.height, color: diningBackground });
+      page.drawLine({ start: { x: margin, y: diningTop }, end: { x: margin + cardWidth, y: diningTop }, color: border, thickness: .6 });
+      const left = margin + padding;
+      const baseline = diningTop - padding - 10;
+      if (row.roleHeight) text('Plus-one', left, baseline, { size: 9, color: muted });
+      textLines(row.name, left, baseline - row.roleHeight, bodyLeading, { font: bold, size: 11 });
+      textLines(row.meal, left, baseline - row.roleHeight - row.name.length * bodyLeading, bodyLeading);
+      const right = left + row.labelWidth + padding;
+      text('Dietary notes', right, baseline, { size: 9, color: muted });
+      textLines(row.notes, right, baseline - 13, bodyLeading, { font: bold });
+      diningTop -= row.height;
+    }
+    page.drawRectangle({ x: margin, y: bottom, width: cardWidth, height: cursor - bottom, borderWidth: .7, borderColor: border });
+    cursor = bottom - cardGap;
+  }
+
+  async function portraitFor(invitation) {
+    const photo = await loadPhoto(invitation.id);
+    if (!photo) return null;
+    try {
+      return await pdf.embedJpg(await pdfPortrait(photo, portraitWidth, portraitHeight));
+    } catch (error) {
+      logger.warn('Guest PDF portrait could not be rendered', invitation.id, error.name);
+      return null;
+    }
   }
 
   addPage();
-  if (!count) text('No guests match the selected filters.', margin + padding, cursor - 19, { color: muted });
-  let rowIndex = 0;
-  for (const invitation of invitations) {
-    const named = invitation.guests.filter(guest => !guest.plusOne);
-    const companions = invitation.guests.filter(guest => guest.plusOne);
-    for (const [index, guest] of named.entries()) {
-      const plusOnes = index === 0 ? companions : [];
-      const address = addresses.get(guest.id) ?? {};
-      const values = guestColumns(guest, named.length === 1 ? invitation.displayName : '', address, plusOnes);
-      const cells = values.map((value, column) => wrapText(supportedText(value, supported), column === 0 ? bold : regular, columns[column][0] - 2 * padding));
-      const cellHeight = Math.max(...cells.map(cell => cell.length)) * lineHeight;
-      const notes = mode === 'extended' ? [guest, ...plusOnes].flatMap((person, personIndex) => {
-        const details = [person.meal && ('Meal: ' + person.meal), person.dietary && ('Dietary: ' + person.dietary)].filter(Boolean);
-        if (personIndex && !details.length) return [];
-        const prefix = personIndex ? (person.companionName || 'Plus-one') + ' - ' : '';
-        return wrapText(supportedText(prefix + (details.join('  |  ') || 'Dietary: Not provided'), supported), regular, totalWidth - 2 * padding);
-      }) : [];
-      const height = cellHeight + (notes.length ? 3 + notes.length * lineHeight : 0) + 2 * padding;
-      if (cursor - height < 46) addPage();
-      if (rowIndex++ % 2 === 1) {
-        page.drawRectangle({ x: margin, y: cursor - height, width: totalWidth, height, color: alternateBackground });
+  if (!count) text('No guests match the selected filters.', margin, cursor - 18, { color: muted });
+  for (let offset = 0; offset < invitations.length; offset += 6) {
+    const batch = invitations.slice(offset, offset + 6);
+    const photos = await Promise.all(batch.map(portraitFor));
+    for (const [position, invitation] of batch.entries()) {
+      const named = invitation.guests.filter(guest => !guest.plusOne);
+      const companions = invitation.guests.filter(guest => guest.plusOne);
+      for (const [index, guest] of named.entries()) {
+        const plusOnes = index === 0 ? companions : [];
+        const profile = profileLayout(guest, named.length === 1 && invitation.displayName, addresses.get(guest.id) ?? {}, plusOnes);
+        const dining = diningLayout(guest, plusOnes);
+        if (cursor - profile.height - dining.reduce((sum, row) => sum + row.height, 0) < 46) addPage();
+        drawCard(profile, dining, index === 0 ? photos[position] : null, guest.name);
       }
-      horizontalCells((x, _width, _title, col) => {
-        cells[col].forEach((value, row) => line(value, x, cursor - padding - fontSize - row * lineHeight,
-          { font: col === 0 ? bold : regular }));
-      });
-      notes.forEach((value, row) => line(value, margin + padding, cursor - padding - cellHeight - 3 - fontSize - row * lineHeight, { color: muted }));
-      cursor -= height;
     }
   }
   for (const [index, sheet] of pages.entries()) {

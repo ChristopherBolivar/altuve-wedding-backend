@@ -278,7 +278,14 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
         for (const row of rows) addresses.set(row.id, row.mailing_address);
       }
       return {
-        raw: await renderGuestPdf(invitations, addresses, mode),
+        raw: await renderGuestPdf(invitations, addresses, mode, async id => {
+          try {
+            return await profilePhoto(id);
+          } catch (error) {
+            if (error.status === 404) return null;
+            throw error;
+          }
+        }, logger),
         mime: 'application/pdf',
         filename: 'wedding-guests-' + mode + '.pdf',
       };
