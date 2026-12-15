@@ -105,3 +105,8 @@ button.danger:hover:not(:disabled) { background: #6c211d; }
 .pagination { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; justify-content: space-between; border-top: 1px solid #dedfd3; padding-top: 14px; }
 .pagination select { min-width: 74px; }
 #page-range { margin: 0 0 8px; font-size: .9rem; }
+
+.gallery-drop { padding: 12px; margin: 10px 0; border: 2px dashed #a8b4a6; border-radius: 8px; }
+.gallery-drop.dragging { background: #e1eadc; border-color: #365444; }
+.gallery-drop p { margin: 0 0 7px; font-size: .9rem; }
+.gallery-drop [role="status"]:empty { display: none; }

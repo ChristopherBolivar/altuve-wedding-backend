@@ -79,8 +79,8 @@ Admin requests carry the Supabase access token as a bearer token.
 | GET | `/api/admin/session` | Confirm admin access and return the handle |
 | POST | `/api/admin/logout` | End the local Auth session |
 | PUT | `/api/admin/password` | Set a password using an authenticated invite or recovery session |
-| GET / POST | `/api/admin/invitations` | List invitations or create one with `{guestName, plusOne, mailingAddress?}` |
-| PATCH | `/api/admin/invitations/{id}` | Rename, archive or restore |
+| GET / POST | `/api/admin/invitations` | List invitations or create one with `{guestName, displayName?, plusOne, mailingAddress?}` |
+| PATCH | `/api/admin/invitations/{id}` | Rename, set or clear a display name, archive or restore |
 | GET / PUT | `/api/admin/invitations/{id}/guests/{guestId}/mailing-address` | View or save a guest’s private mailing address |
 | GET / POST | `/api/admin/invitations/{id}/code` | Re-open the permanent invitation code or save an older invitation's matching original code for printing |
 | DELETE | `/api/admin/invitations/{id}` | Permanently delete the invitation and guest responses. Requires its current name and `phrase: "DELETE"`. |
@@ -90,7 +90,7 @@ Admin requests carry the Supabase access token as a bearer token.
 | POST | `/api/admin/images` | Upload raw JPEG, PNG, GIF or WebP bytes, up to 8 MiB |
 | GET | `/api/admin/images/{id}` | Preview a draft or published photo |
 
-The public content keys are `hero`, `story`, `schedule`, `venue`, `gallery`, `gifts`, `dressCode`, `faq`, `saveTheDate`, and `rsvp`. The Hero wedding date and time drives the countdown. The site can display the location from Venue Details. Set the wedding event’s end date and time under Save the Date to enable Google Calendar, Apple Calendar, and Outlook links. Each schedule entry also supports an optional end date and time. The full story editor saves sanitized HTML, including headings, lists, links, and HTTPS images. Photo uploads stay private until their gallery section is saved.
+The public content keys are `hero`, `story`, `schedule`, `venue`, `gallery`, `gifts`, `dressCode`, `faq`, `saveTheDate`, and `rsvp`. The Hero wedding date and time drives the countdown. The site can display the location from Venue Details. Set the wedding event’s end date and time under Save the Date to enable Google Calendar, Apple Calendar, and Outlook links. Each schedule entry also supports an optional end date and time. The full story editor saves sanitized HTML, including headings, lists, links, and HTTPS images. Drop or select multiple photos in the gallery, then add alt text and captions to individual photos. Uploads stay private until the gallery section is saved.
 
 For recovery, back up both Postgres and the gallery bucket. A database restore preserves gallery references. Restore the corresponding objects from a bucket backup as well.
 
@@ -124,7 +124,7 @@ The Supabase project URL is public. The static build uses no server-side keys. A
 
 The guest site is in the separate `ChristopherBolivar/altuve-wedding-frontend`
 repository. It calls `GET /api/invites/name` with the permanent code as a bearer
-token. The response contains only the invited guest's name. The lookup rejects
+token. The response contains only the invited guest’s optional display name, falling back to their full name. The lookup rejects
 database row IDs and archived invitations.
 
 Set `WEDDING_GUEST_ORIGINS` to the guest site's exact HTTPS origin. This origin

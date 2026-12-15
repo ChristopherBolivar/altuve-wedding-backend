@@ -348,9 +348,17 @@ function invitationDetails(invite) {
     body.append(lastResponse);
   }
 
+  if (invite.displayName) {
+    const displayName = node('p', 'Display name ');
+    displayName.className = 'response-time';
+    displayName.append(node('strong', invite.displayName));
+    body.append(displayName);
+  }
+
   const actions = document.createElement('div');
   actions.className = 'actions invitation-actions';
   const rename = node('button', individual ? 'Rename guest' : 'Rename');
+  const display = node('button', 'Edit display name');
   const archive = node('button', invite.archived ? 'Restore' : 'Archive');
   const qr = node('button', 'Show QR');
   const remove = node('button', 'Delete');
@@ -360,6 +368,11 @@ function invitationDetails(invite) {
     const name = window.prompt(individual ? 'Guest name' : 'Invitation name', invite.name);
     if (name === null || name.trim() === invite.name) return;
     action(rename, async () => update((await api(path, 'PATCH', { name })).invitation));
+  };
+  display.onclick = () => {
+    const displayName = window.prompt('Display name guests will see. Leave blank to use the full name.', invite.displayName || '');
+    if (displayName === null || displayName.trim() === (invite.displayName || '')) return;
+    action(display, async () => update((await api(path, 'PATCH', { displayName })).invitation));
   };
   archive.onclick = () => action(archive, async () => {
     if (!invite.archived && !window.confirm('Archive this invitation and pause guest access? You can restore it later.')) return;
@@ -379,7 +392,7 @@ function invitationDetails(invite) {
     }
   });
   remove.onclick = () => reviewDeletion(invite);
-  actions.append(rename, archive, qr, remove);
+  actions.append(rename, display, archive, qr, remove);
   body.append(actions);
   details.append(body);
   return details;
@@ -391,7 +404,7 @@ function renderInvitations() {
   const query = byId('search').value.trim().toLowerCase();
   const filter = byId('filter').value;
   const results = invitations.filter((invite) => {
-    const names = [invite.name, ...invite.guests.map((guest) => guest.name)];
+    const names = [invite.name, invite.displayName || '', ...invite.guests.map((guest) => guest.name)];
     if (!names.some((name) => name.toLowerCase().includes(query))) return false;
     if (filter === 'all') return true;
     if (filter === 'archived') return invite.archived;
@@ -455,7 +468,7 @@ byId('create-form').onsubmit = (event) => {
     const fields = new FormData(form);
     const mailingAddress = Object.fromEntries(addressFields.map((field) => [field, fields.get(field)]));
     const data = await api('invitations', 'POST', {
-      guestName: fields.get('guestName'), plusOne: fields.has('plusOne'), mailingAddress,
+      guestName: fields.get('guestName'), displayName: fields.get('displayName'), plusOne: fields.has('plusOne'), mailingAddress,
     });
     currentPage = 1;
     form.reset();
@@ -662,10 +675,10 @@ function imageEditor(label, value) {
     }
   }
   show();
-  input.onchange = async () => {
-    const [file] = input.files;
+  async function upload(file) {
     if (!file) return;
     const form = input.closest('form');
+    if (!form) return;
     form.dataset.uploads = Number(form.dataset.uploads || 0) + 1;
     input.disabled = true;
     status.textContent = 'Uploading…';
@@ -684,13 +697,14 @@ function imageEditor(label, value) {
       input.value = '';
     }
   };
+  input.onchange = () => upload(input.files[0]);
   label.textContent = 'Upload photo';
   label.append(input);
   container.append(label, preview, status);
-  return [container, () => url];
+  return [container, () => url, upload];
 }
 
-function editorFields(container, schema, values) {
+function editorFields(container, schema, values, imageUploads = []) {
   const readers = Object.entries(schema).map(([key, kind]) => {
     if (typeof kind === 'object') {
       const group = document.createElement('fieldset');
@@ -712,7 +726,8 @@ function editorFields(container, schema, values) {
             summary.textContent = read().title || 'New event';
           });
         }
-        const read = editorFields(row, kind, value);
+        const uploads = [];
+        const read = editorFields(row, kind, value, uploads);
         const remove = node('button', 'Remove entry');
         remove.type = 'button';
         remove.onclick = () => {
@@ -723,10 +738,54 @@ function editorFields(container, schema, values) {
         if (readers.size < 40) {
           readers.set(row, read);
           rows.append(row);
+          return uploads[0];
         }
       }
       values[key].forEach(addRow);
       add.onclick = () => addRow({});
+      if (key === 'photos' && kind.url === 'image') {
+        const drop = document.createElement('div');
+        drop.className = 'gallery-drop';
+        const instructions = node('p', 'Drop photos here or choose files.');
+        const picker = document.createElement('input');
+        picker.type = 'file';
+        picker.multiple = true;
+        picker.accept = 'image/jpeg,image/png,image/gif,image/webp';
+        picker.setAttribute('aria-label', 'Choose gallery photos');
+        const notice = node('p', '');
+        notice.setAttribute('role', 'status');
+        async function addFiles(files) {
+          const form = group.closest('form');
+          if (!files.length || picker.disabled) return;
+          const accepted = Array.from(files).slice(0, 40 - readers.size);
+          const uploads = accepted.map((file) => [file, addRow({})]);
+          picker.disabled = add.disabled = true;
+          form.dataset.uploads = Number(form.dataset.uploads || 0) + 1;
+          try {
+            for (const [file, upload] of uploads) await upload(file);
+            notice.textContent = uploads.length === files.length
+              ? 'Add alt text and captions, then save the section.'
+              : 'The gallery allows up to 40 photos.';
+          } finally {
+            form.dataset.uploads = Number(form.dataset.uploads) - 1;
+            picker.disabled = add.disabled = false;
+            picker.value = '';
+          }
+        }
+        picker.onchange = () => addFiles(picker.files);
+        drop.ondragover = (event) => {
+          event.preventDefault();
+          drop.classList.add('dragging');
+        };
+        drop.ondragleave = () => drop.classList.remove('dragging');
+        drop.ondrop = (event) => {
+          event.preventDefault();
+          drop.classList.remove('dragging');
+          addFiles(event.dataTransfer.files);
+        };
+        drop.append(instructions, picker, notice);
+        group.append(drop);
+      }
       group.append(rows, add);
       container.append(group);
       return () => [key, Array.from(readers.values(), (read) => read())];
@@ -736,10 +795,11 @@ function editorFields(container, schema, values) {
       endsAt: 'End date and time',
       calendarEndsAt: 'Calendar end date and time',
     }[key] : null;
-    const label = node('label', name || fieldLabel(key));
+    const label = node('label', name || (key === 'alt' ? 'Alt text' : fieldLabel(key)));
     const custom = { datetime: dateEditor, rich: storyEditor, image: imageEditor }[kind];
     if (custom) {
-      const [element, read] = custom(label, values[key] || '');
+      const [element, read, upload] = custom(label, values[key] || '');
+      if (upload) imageUploads.push(upload);
       container.append(element);
       return () => [key, read()];
     }

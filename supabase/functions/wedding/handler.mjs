@@ -212,6 +212,7 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
         p_name: name, p_hash: digest, p_guests: [name], p_plus_ones: plusOne ? 1 : 0,
         p_code_encrypted: await codes.seal(code, digest),
         p_mailing_address: mailingAddress(data.mailingAddress ?? {}),
+        p_display_name: clean(data.displayName ?? '', 120),
       }));
       return { status: 201, body: { invitation, code } };
     }
@@ -265,6 +266,7 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
       if (Object.hasOwn(data, 'archived') && typeof archived !== 'boolean') throw new ApiError(422, 'Archived must be true or false.');
       const invitation = await unwrap(db.rpc('wedding_update_invitation', {
         p_id: Number(invitePath[1]), p_name: name, p_archived: archived,
+        p_display_name: Object.hasOwn(data, 'displayName') ? clean(data.displayName, 120) : null,
       }));
       if (!invitation) throw new ApiError(404, 'Invitation not found.');
       return { body: { invitation } };
@@ -288,10 +290,10 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
     }
     if (path === '/api/invites/name' && method === 'GET') {
       if (!token || !/^[A-Za-z0-9_-]{24,100}$/.test(token)) throw new ApiError(404, 'Invitation code is invalid or inactive.');
-      const invite = await unwrap(db.from('invitations').select('name').eq('token_hash', await codeHash(token))
+      const invite = await unwrap(db.from('invitations').select('name,display_name').eq('token_hash', await codeHash(token))
         .eq('archived', false).maybeSingle());
       if (!invite) throw new ApiError(404, 'Invitation code is invalid or inactive.');
-      return { body: { name: invite.name } };
+      return { body: { name: invite.name, displayName: invite.display_name || null } };
     }
     if (path === '/api/rsvp' && ['GET', 'PUT'].includes(method)) {
       if (!token) throw new ApiError(401, 'An invitation code is required.');
