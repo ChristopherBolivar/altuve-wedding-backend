@@ -14,7 +14,7 @@ h2 { font-size: 1.65rem; }
 .toolbar h1 { margin: 0; }
 .card { background: #fffef9; border: 1px solid #dedfd3; border-radius: 14px; padding: 23px; min-width: 0; }
 .login { max-width: 440px; margin: 8vh auto; }
-.layout { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(0, 1.9fr); gap: 18px; align-items: start; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
 .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 24px 0 18px; }
 .stats div { padding: 13px 16px; border-radius: 10px; background: #e7ecdf; }
 dt { font-size: .84rem; }
@@ -100,3 +100,8 @@ button.danger:hover:not(:disabled) { background: #6c211d; }
 .address-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 #address-guest { font-weight: 650; overflow-wrap: anywhere; }
 #address-error { color: #812d28; }
+
+.new-address { display: grid; gap: 12px; padding: 12px; margin: 0; min-width: 0; border: 1px solid #dedfd3; border-radius: 8px; }
+.pagination { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; justify-content: space-between; border-top: 1px solid #dedfd3; padding-top: 14px; }
+.pagination select { min-width: 74px; }
+#page-range { margin: 0 0 8px; font-size: .9rem; }

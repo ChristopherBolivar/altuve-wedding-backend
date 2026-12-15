@@ -7,6 +7,15 @@ const BUCKET = 'wedding-gallery';
 const MAX_JSON = 512 * 1024;
 const MAX_IMAGE = 8 * 1024 * 1024;
 
+const addressFields = { line1: 160, line2: 160, city: 100, region: 100, postalCode: 24, country: 100 };
+
+function mailingAddress(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new ApiError(422, 'Enter a mailing address object.');
+  return Object.fromEntries(Object.entries(addressFields).map(([field, limit]) => [
+    field, clean(data[field] ?? '', limit),
+  ]).filter(([, value]) => value));
+}
+
 async function readBytes(request, limit) {
   const declared = Number(request.headers.get('Content-Length') ?? 0);
   if (declared > limit) throw new ApiError(413, 'Request body is too large.');
@@ -202,6 +211,7 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
       const invitation = await unwrap(db.rpc('wedding_create_invitation', {
         p_name: name, p_hash: digest, p_guests: [name], p_plus_ones: plusOne ? 1 : 0,
         p_code_encrypted: await codes.seal(code, digest),
+        p_mailing_address: mailingAddress(data.mailingAddress ?? {}),
       }));
       return { status: 201, body: { invitation, code } };
     }
@@ -211,11 +221,7 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
       let query = db.from('guests');
       if (method === 'PUT') {
         const data = await jsonBody(request);
-        const fields = { line1: 160, line2: 160, city: 100, region: 100, postalCode: 24, country: 100 };
-        const mailingAddress = Object.fromEntries(Object.entries(fields).map(([field, limit]) => [
-          field, clean(data[field] ?? '', limit),
-        ]).filter(([, value]) => value));
-        query = query.update({ mailing_address: mailingAddress });
+        query = query.update({ mailing_address: mailingAddress(data) });
       }
       const guest = await unwrap(query.select('mailing_address')
         .eq('id', Number(guestId)).eq('invitation_id', Number(invitationId)).maybeSingle());

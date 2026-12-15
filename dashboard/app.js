@@ -2,6 +2,7 @@
 
 const byId = (id) => document.getElementById(id);
 let invitations = [];
+let currentPage = 1;
 const edge = new URL('/functions/v1/wedding', window.WEDDING_SUPABASE_URL).href;
 const sessionKey = 'wedding-admin-token';
 let token = sessionStorage.getItem(sessionKey);
@@ -51,6 +52,7 @@ function signedIn(value) {
   byId('logout').hidden = !value;
   if (!value) {
     invitations = [];
+    currentPage = 1;
     byId('invitations').replaceChildren();
     byId('stats').replaceChildren();
     clearCode();
@@ -398,12 +400,21 @@ function renderInvitations() {
     if (filter === 'responded') return Boolean(invite.respondedAt);
     return true;
   });
-  container.replaceChildren(...results.map((invite) => {
+  const pageSize = Number(byId('page-size').value);
+  const pageCount = Math.max(1, Math.ceil(results.length / pageSize));
+  currentPage = Math.min(currentPage, pageCount);
+  const start = (currentPage - 1) * pageSize;
+  container.replaceChildren(...results.slice(start, start + pageSize).map((invite) => {
     const details = invitationDetails(invite);
     details.open = open.has(String(invite.id));
     return details;
   }));
   if (!results.length) container.append(node('p', 'No invitations match.'));
+  byId('page-range').textContent = results.length
+    ? `${start + 1}–${Math.min(start + pageSize, results.length)} of ${results.length}`
+    : '0 invitations';
+  byId('page-prev').disabled = currentPage === 1;
+  byId('page-next').disabled = currentPage === pageCount;
 }
 
 async function load() {
@@ -442,7 +453,11 @@ byId('create-form').onsubmit = (event) => {
   const form = event.currentTarget;
   action(event.submitter, async () => {
     const fields = new FormData(form);
-    const data = await api('invitations', 'POST', { guestName: fields.get('guestName'), plusOne: fields.has('plusOne') });
+    const mailingAddress = Object.fromEntries(addressFields.map((field) => [field, fields.get(field)]));
+    const data = await api('invitations', 'POST', {
+      guestName: fields.get('guestName'), plusOne: fields.has('plusOne'), mailingAddress,
+    });
+    currentPage = 1;
     form.reset();
     byId('feedback').textContent = 'Invitation created.';
     update(data.invitation);
@@ -461,8 +476,22 @@ async function copyField(field, label) {
 }
 byId('copy').onclick = () => copyField(byId('code'), 'Code');
 byId('copy-link').onclick = () => copyField(byId('invite-link'), 'Link');
-byId('search').oninput = renderInvitations;
-byId('filter').onchange = renderInvitations;
+function firstPage() {
+  currentPage = 1;
+  renderInvitations();
+}
+
+byId('search').oninput = firstPage;
+byId('filter').onchange = firstPage;
+byId('page-size').onchange = firstPage;
+byId('page-prev').onclick = () => {
+  currentPage -= 1;
+  renderInvitations();
+};
+byId('page-next').onclick = () => {
+  currentPage += 1;
+  renderInvitations();
+};
 
 async function init() {
   const fragment = new URLSearchParams(window.location.hash.slice(1));

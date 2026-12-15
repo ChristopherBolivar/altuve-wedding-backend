@@ -47,6 +47,17 @@
           <form id="create-form">
             <label>Guest name <input name="guestName" maxlength="120" required autocomplete="off"></label>
             <label class="checkbox"><input type="checkbox" name="plusOne"> Allow one plus-one</label>
+            <fieldset class="new-address">
+              <legend>Mailing address (optional)</legend>
+              <label>Street address <input name="line1" maxlength="160" autocomplete="off"></label>
+              <label>Apartment, suite, etc. <input name="line2" maxlength="160" autocomplete="off"></label>
+              <div class="address-grid">
+                <label>City <input name="city" maxlength="100" autocomplete="off"></label>
+                <label>State or region <input name="region" maxlength="100" autocomplete="off"></label>
+                <label>ZIP or postal code <input name="postalCode" maxlength="24" autocomplete="off"></label>
+                <label>Country <input name="country" maxlength="100" autocomplete="off"></label>
+              </div>
+            </fieldset>
             <button class="primary">Create invitation</button>
           </form>
           <div id="issued" class="notice" hidden>
@@ -77,6 +88,16 @@
             </select></label>
           </div>
           <div id="invitations"></div>
+          <nav class="pagination" aria-label="Invitation pages">
+            <label>Per page <select id="page-size" aria-label="Invitations per page">
+              <option value="10">10</option><option value="25" selected>25</option><option value="50">50</option>
+            </select></label>
+            <p id="page-range" role="status"></p>
+            <div class="actions">
+              <button id="page-prev" type="button">Previous</button>
+              <button id="page-next" type="button">Next</button>
+            </div>
+          </nav>
         </section>
       </div>
       </section>
