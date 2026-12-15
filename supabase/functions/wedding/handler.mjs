@@ -57,6 +57,15 @@ function mailingAddress(data) {
   return address;
 }
 
+function withGuestClassification(invitation, guestId, address) {
+  const guest = invitation.guests.find(item => item.id === guestId);
+  if (guest) {
+    guest.relationship = address.relationship ?? null;
+    guest.partyRole = address.partyRole ?? null;
+  }
+  return invitation;
+}
+
 async function readBytes(request, limit) {
   const declared = Number(request.headers.get('Content-Length') ?? 0);
   if (declared > limit) throw new ApiError(413, 'Request body is too large.');
@@ -287,18 +296,23 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
         p_mailing_address: address,
         p_display_name: clean(data.displayName ?? '', 120) || name,
       }));
-      return { status: 201, body: { invitation, code } };
+      return { status: 201, body: {
+        invitation: withGuestClassification(invitation, invitation.guests.find(guest => !guest.plusOne)?.id, address),
+        code,
+      } };
     }
     const detailsPath = /^\/api\/admin\/invitations\/(\d{1,10})\/guests\/(\d{1,10})\/details$/.exec(path);
     if (detailsPath && method === 'PUT' && detailsPath.slice(1).every((id) => Number(id) <= 2147483647)) {
       const data = await jsonBody(request);
+      const guestId = Number(detailsPath[2]);
+      const address = mailingAddress(data.mailingAddress);
       const invitation = await unwrap(db.rpc('wedding_save_guest_details', {
-        p_invitation_id: Number(detailsPath[1]), p_guest_id: Number(detailsPath[2]),
+        p_invitation_id: Number(detailsPath[1]), p_guest_id: guestId,
         p_name: Object.hasOwn(data, 'name') ? clean(data.name, 120, true) : null,
         p_display_name: Object.hasOwn(data, 'displayName') ? clean(data.displayName, 120) : null,
-        p_mailing_address: mailingAddress(data.mailingAddress),
+        p_mailing_address: address,
       }));
-      return { body: { invitation } };
+      return { body: { invitation: withGuestClassification(invitation, guestId, address) } };
     }
     const addressPath = /^\/api\/admin\/invitations\/(\d{1,10})\/guests\/(\d{1,10})\/mailing-address$/.exec(path);
     if (addressPath && addressPath.slice(1).every((id) => Number(id) <= 2147483647) && ['GET', 'PUT'].includes(method)) {

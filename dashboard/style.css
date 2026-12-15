@@ -33,7 +33,8 @@ button:hover, .button:hover { background: #ecf0e8; }
 button:disabled { opacity: .6; cursor: wait; }
 .primary { border-color: #365444; background: #365444; color: white; }
 .primary:hover { background: #263e30; }
-.filters { display: grid; grid-template-columns: 1fr minmax(125px, auto); gap: 10px; margin-bottom: 14px; }
+.filters { display: grid; grid-template-columns: 1fr repeat(2, minmax(125px, auto)); gap: 10px; margin-bottom: 14px; }
+@media (max-width: 570px) { .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } .filters label:first-child { grid-column: 1 / -1; } }
 details { padding: 14px 0; border-top: 1px solid #dedfd3; }
 summary { cursor: pointer; font-weight: 650; overflow-wrap: anywhere; }
 summary span { color: #4c6251; font-size: .85rem; margin-left: 8px; font-weight: 500; }

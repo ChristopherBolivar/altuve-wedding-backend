@@ -151,7 +151,16 @@ function showCode(code, invitation) {
 function update(invitation) {
   const index = invitations.findIndex((item) => item.id === invitation.id);
   if (index < 0) invitations.unshift(invitation);
-  else invitations[index] = invitation;
+  else {
+    const previous = new Map(invitations[index].guests.map(guest => [guest.id, guest]));
+    for (const guest of invitation.guests) {
+      const saved = previous.get(guest.id);
+      for (const field of ['relationship', 'partyRole']) {
+        if (saved && !Object.hasOwn(guest, field)) guest[field] = saved[field];
+      }
+    }
+    invitations[index] = invitation;
+  }
   renderStats();
   renderInvitations();
 }
@@ -179,6 +188,7 @@ function renderStats() {
       const list = byId('invitation-list');
       list.open = true;
       byId('search').value = '';
+      byId('guest-group').value = '';
       byId('filter').value = filter;
       firstPage();
       list.scrollIntoView({ block: 'start' });
@@ -288,6 +298,19 @@ const relationshipGroups = {
   },
   Other: { friend: 'Friend', other: 'Other (write in)' },
 };
+const familyGroups = new Map();
+const guestGroup = byId('guest-group');
+for (const [group, relationships] of Object.entries(relationshipGroups)) {
+  if (group === 'Other') continue;
+  const values = new Set(Object.keys(relationships));
+  familyGroups.set(group, values);
+  const options = document.createElement('optgroup');
+  options.label = group;
+  options.append(new Option('All ' + group.toLowerCase(), group));
+  for (const [value, label] of Object.entries(relationships)) options.append(new Option(label, value));
+  guestGroup.append(options);
+}
+const familyRelationships = new Set([...familyGroups.values()].flatMap(group => [...group]));
 const relationshipPeople = { bride: 'Bride', groom: 'Groom', both: 'Both' };
 const relationshipFields = ['relationship', 'relationshipTo', 'relationshipOther', 'partyRole', 'partyRoleOther'];
 const partyRoles = {
@@ -818,13 +841,19 @@ function renderInvitations() {
   const open = new Set(Array.from(container.querySelectorAll('details[open]'), (item) => item.dataset.id));
   const query = byId('search').value.trim().toLowerCase();
   const filter = byId('filter').value;
+  const group = guestGroup.value;
   const results = invitations.filter((invite) => {
     const names = [invite.name, invite.displayName || '', ...invite.guests.map((guest) => guest.name)];
     if (!names.some((name) => name.toLowerCase().includes(query))) return false;
-    if (filter === 'all') return true;
-    if (filter === 'archived') return invite.archived;
-    if (invite.archived) return false;
-    if (Object.hasOwn(rsvpLabels, filter)) return invite.guests.some(guest => rsvpStatus(guest) === filter);
+    if (filter === 'archived' ? !invite.archived : filter !== 'all' && invite.archived) return false;
+    const guests = group ? invite.guests.filter(guest => {
+      if (group === 'bridal-party') return guest.partyRole && guest.partyRole !== 'guest';
+      if (group === 'family') return familyRelationships.has(guest.relationship);
+      if (familyGroups.has(group)) return familyGroups.get(group).has(guest.relationship);
+      return guest.relationship === group;
+    }) : invite.guests;
+    if (group && !guests.length) return false;
+    if (Object.hasOwn(rsvpLabels, filter)) return guests.some(guest => rsvpStatus(guest) === filter);
     if (filter === 'unanswered') return !invite.respondedAt;
     if (filter === 'responded') return Boolean(invite.respondedAt);
     return true;
@@ -918,6 +947,7 @@ function firstPage() {
 
 byId('search').oninput = firstPage;
 byId('filter').onchange = firstPage;
+guestGroup.onchange = firstPage;
 byId('page-size').onchange = firstPage;
 byId('page-prev').onclick = () => {
   currentPage -= 1;
