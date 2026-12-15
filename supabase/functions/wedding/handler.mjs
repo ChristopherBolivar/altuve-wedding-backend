@@ -55,7 +55,7 @@ async function jsonBody(request) {
 const newCode = () => crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '');
 const bearer = (request) => /^Bearer ([^\s,]+)$/i.exec(request.headers.get('Authorization') ?? '')?.[1];
 
-export function createHandler({ db, url, anonKey, allowedOrigins, sanitizeStory, codes, fetcher = fetch, logger = console }) {
+export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins = [], sanitizeStory, codes, fetcher = fetch, logger = console }) {
   async function unwrap(operation) {
     const { data, error } = await operation;
     if (error) {
@@ -263,6 +263,13 @@ export function createHandler({ db, url, anonKey, allowedOrigins, sanitizeStory,
       await unwrap(db.from('wedding_settings').select('id').single());
       return { body: { status: 'ok' } };
     }
+    if (path === '/api/invites/name' && method === 'GET') {
+      if (!token || !/^[A-Za-z0-9_-]{24,100}$/.test(token)) throw new ApiError(404, 'Invitation code is invalid or inactive.');
+      const invite = await unwrap(db.from('invitations').select('name').eq('token_hash', await codeHash(token))
+        .eq('archived', false).maybeSingle());
+      if (!invite) throw new ApiError(404, 'Invitation code is invalid or inactive.');
+      return { body: { name: invite.name } };
+    }
     if (path === '/api/rsvp' && ['GET', 'PUT'].includes(method)) {
       if (!token) throw new ApiError(401, 'An invitation code is required.');
       if (!/^[A-Za-z0-9_-]{24,100}$/.test(token)) throw new ApiError(404, 'Invitation code is invalid or inactive.');
@@ -289,21 +296,25 @@ export function createHandler({ db, url, anonKey, allowedOrigins, sanitizeStory,
 
   return async (request) => {
     const origin = request.headers.get('Origin');
+    const pathname = new URL(request.url).pathname;
+    const prefix = pathname.startsWith(ROOT + '/') ? ROOT : '/wedding';
+    const path = pathname.startsWith(prefix + '/') ? pathname.slice(prefix.length) : pathname;
+    const guestLookup = path === '/api/invites/name' &&
+      (request.method === 'GET' || (request.method === 'OPTIONS' &&
+        request.headers.get('Access-Control-Request-Method') === 'GET'));
+    const originAllowed = allowedOrigins.includes(origin) || (guestLookup && guestOrigins.includes(origin));
     const headers = new Headers({
       'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', Vary: 'Origin',
       'Referrer-Policy': 'no-referrer',
     });
-    if (origin && allowedOrigins.includes(origin)) {
+    if (origin && originAllowed) {
       headers.set('Access-Control-Allow-Origin', origin);
       headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization');
       headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
     }
     try {
-      if (origin && !allowedOrigins.includes(origin)) throw new ApiError(403, 'This origin is not allowed.');
+      if (origin && !originAllowed) throw new ApiError(403, 'This origin is not allowed.');
       if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
-      const pathname = new URL(request.url).pathname;
-      const prefix = pathname.startsWith(ROOT + '/') ? ROOT : '/wedding';
-      const path = pathname.startsWith(prefix + '/') ? pathname.slice(prefix.length) : pathname;
       const result = await route(request, path);
       headers.set('Content-Type', result.mime ?? 'application/json; charset=utf-8');
       if (result.filename) headers.set('Content-Disposition', `attachment; filename="${result.filename}"`);

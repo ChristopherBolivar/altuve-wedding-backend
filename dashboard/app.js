@@ -95,8 +95,11 @@ function inviteLink(code) {
   if (!window.WEDDING_RSVP_URL) return '';
   try {
     const url = new URL(window.WEDDING_RSVP_URL);
-    if (url.protocol !== 'https:' || url.username || url.password) return '';
-    url.hash = new URLSearchParams({ code }).toString();
+    const loopbackHosts = ['127.0.0.1', 'localhost', '[::1]'];
+    const loopback = loopbackHosts.includes(location.hostname) && loopbackHosts.includes(url.hostname);
+    if ((url.protocol !== 'https:' && !(loopback && url.protocol === 'http:')) ||
+      url.username || url.password || url.search || url.hash) return '';
+    url.pathname = url.pathname.replace(/\/?$/, '/') + encodeURIComponent(code);
     return url.href;
   } catch {
     return '';

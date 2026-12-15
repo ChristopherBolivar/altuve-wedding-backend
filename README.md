@@ -98,7 +98,7 @@ For recovery, back up both Postgres and the gallery bucket. A database restore p
 
 ## Guest QR codes
 
-Expand a guest invitation and click **Show QR**. With an empty `WEDDING_RSVP_URL` build variable, the dashboard shows a downloadable preview QR that encodes the permanent code as plain text. Keep those previews for testing. When the guest RSVP page is ready, set `WEDDING_RSVP_URL` to its HTTPS address. The dashboard will then encode that URL with the code in `#code=…`. The guest page should read the fragment and send the code as a bearer token to `/api/rsvp`.
+Expand a guest invitation and click **Show QR**. With an empty `WEDDING_RSVP_URL` build variable, the dashboard shows a downloadable preview QR that encodes the permanent code as plain text. Keep those previews for testing. When the guest RSVP page is ready, set `WEDDING_RSVP_URL` to its HTTPS invitation route prefix, such as `https://altuve-2027.chrisbolivar.dev/invites/`. The dashboard appends the permanent code to the path. The guest page reads it and passes it as a bearer token to the API.
 
 The database stores a hash for guest lookup and an AES-GCM encrypted copy for authenticated admin reprints. If an invitation predates encrypted storage, enter its saved original code when prompted. The API checks it against the original hash before saving it; it never changes the invitation code. If that earlier code was never saved, it cannot be recovered from the hash.
 
@@ -118,3 +118,13 @@ Connect the GitHub repository to a new Cloudflare Pages project. Choose `main` f
 The Supabase project URL is public. The static build uses no server-side keys. After the first Pages deployment, add its exact HTTPS origin to `WEDDING_ALLOWED_ORIGINS` in the Supabase Edge Function secrets. Set the Pages URL as the Auth Site URL and add it to the allowed redirect URLs before provisioning hosted admins. Keep public sign-ups disabled.
 
 [Cloudflare Pages Git integration](https://developers.cloudflare.com/pages/get-started/git-integration/)
+
+## Guest frontend skeleton
+
+The guest site is in the separate `ChristopherBolivar/altuve-wedding-frontend`
+repository. It calls `GET /api/invites/name` with the permanent code as a bearer
+token. The response contains only the invited guest's name. The lookup rejects
+database row IDs and archived invitations.
+
+Set `WEDDING_GUEST_ORIGINS` to the guest site's exact HTTPS origin. This origin
+can call the name lookup. The admin dashboard uses `WEDDING_ALLOWED_ORIGINS`.
