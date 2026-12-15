@@ -210,13 +210,13 @@ button.danger:hover:not(:disabled) { background: #6c211d; }
 .builder-language-field details { padding-left: 8px; border-left: 2px solid #d4d9d1; }
 .builder-language-field summary { width: fit-content; cursor: pointer; color: #45574a; font-size: .85rem; }
 .builder-language-field details[open] label { margin: 5px 0; }
-.invite-language-options { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border: 0; padding: 0; margin: 0; min-width: 0; }
-.invite-language-options legend { padding: 0; }
+.invite-language-options { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.invite-language-options legend { padding: 0; margin-bottom: 6px; font-size: .88rem; font-weight: 600; }
+.invite-language-fields { display: grid; gap: 10px; }
+.invite-language-fields > label { width: min(100%, 24rem); }
 
-.invite-accordions > details:first-child { border-top: 0; padding-top: 0; }
-.invite-accordions > details > summary { font-size: 1.12rem; }
-.invite-accordions > details[open] > summary { margin-bottom: 15px; }
-.invite-accordions > details:last-child { padding-bottom: 0; }
+.invite-accordion > summary { font-size: 1.12rem; }
+.invite-accordion[open] > summary { margin-bottom: 15px; }
 #feedback:empty, #qr-feedback:empty { display: none; }
 .invite-plus-one { margin: 0; min-width: 0; padding: 12px; border: 1px solid #aeb8ab; border-radius: 8px; }
 .invite-plus-one legend { font-weight: 650; }
@@ -227,4 +227,4 @@ button.danger:hover:not(:disabled) { background: #6c211d; }
 #issued .qr-copy { display: grid; gap: 6px; margin-top: 12px; }
 .qr-copy button { justify-self: start; }
 #issued #qr-feedback { margin-top: 12px; }
-@media (max-width: 500px) { .invite-accordions .address-grid { grid-template-columns: 1fr; } }
+@media (max-width: 500px) { .invite-accordion .address-grid { grid-template-columns: 1fr; } }

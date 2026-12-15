@@ -58,6 +58,7 @@ function signedIn(value) {
     clearCode();
     byId('feedback').textContent = '';
     byId('create-form').reset();
+    byId('new-invitation').open = byId('invitation-list').open = false;
     byId('content-editor').replaceChildren();
     showPanel(false);
     window.resetRsvpBuilder?.();
@@ -788,7 +789,7 @@ byId('create-form').onsubmit = (event) => {
     form.reset();
     byId('feedback').textContent = 'Invitation created.';
     update(data.invitation);
-    byId('invitations').closest('details').open = true;
+    byId('invitation-list').open = true;
     showCode(data.code, data.invitation);
   });
 };

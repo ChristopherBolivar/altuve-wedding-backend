@@ -44,8 +44,7 @@
       </div>
       <dl class="stats" id="stats" aria-label="Active guest totals"></dl>
       <div class="layout">
-        <div class="card invite-accordions">
-        <details open>
+        <details class="card invite-accordion" id="new-invitation">
           <summary>New invitation</summary>
           <form id="create-form">
             <div class="address-grid">
@@ -53,7 +52,7 @@
               <label>Display name <input name="displayName" maxlength="120" required placeholder="Defaults to guest name" autocomplete="off"></label>
             </div>
             <div id="invite-relationship" class="address-grid"></div>
-            <div id="invite-languages" class="address-grid"></div>
+            <div id="invite-languages" class="invite-language-fields"></div>
             <fieldset class="invite-plus-one">
               <legend>Plus-one allowance</legend>
               <div class="invite-plus-one-options">
@@ -74,9 +73,8 @@
             </fieldset>
             <button class="primary">Create invitation</button>
           </form>
-          <p id="feedback" role="status"></p>
         </details>
-        <details open>
+        <details class="card invite-accordion" id="invitation-list">
           <summary>Invitations</summary>
           <div class="filters">
             <label>Search <input id="search" type="search" placeholder="Invitation or guest name"></label>
@@ -98,8 +96,8 @@
             </div>
           </nav>
         </details>
-        </div>
       </div>
+      <p id="feedback" role="status"></p>
       </section>
       <section id="content-panel" hidden>
         <h1>Wedding content</h1>
