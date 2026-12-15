@@ -100,6 +100,8 @@ button.danger-link:hover { background: #fce8e4; }
 dialog { width: min(440px, calc(100% - 32px)); border: 1px solid #dedfd3; border-radius: 14px; padding: 24px; color: inherit; background: #fffef9; }
 dialog::backdrop { background: #19251db0; }
 dialog :is(h2, p) { margin: 0; }
+#export-pdf-dialog > * + * { margin-top: 12px; }
+#export-pdf-status:empty { display: none; }
 #delete-summary { font-weight: 650; overflow-wrap: anywhere; }
 #delete-error { color: #812d28; }
 button.danger { color: white; background: #812d28; border-color: #812d28; }

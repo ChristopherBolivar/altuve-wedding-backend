@@ -835,14 +835,11 @@ function invitationDetails(invite) {
   return details;
 }
 
-function renderInvitations() {
-  invitePhotoObserver.disconnect();
-  const container = byId('invitations');
-  const open = new Set(Array.from(container.querySelectorAll('details[open]'), (item) => item.dataset.id));
+function filteredInvitations() {
   const query = byId('search').value.trim().toLowerCase();
   const filter = byId('filter').value;
   const group = guestGroup.value;
-  const results = invitations.filter((invite) => {
+  return invitations.filter((invite) => {
     const names = [invite.name, invite.displayName || '', ...invite.guests.map((guest) => guest.name)];
     if (!names.some((name) => name.toLowerCase().includes(query))) return false;
     if (filter === 'archived' ? !invite.archived : filter !== 'all' && invite.archived) return false;
@@ -858,6 +855,13 @@ function renderInvitations() {
     if (filter === 'responded') return Boolean(invite.respondedAt);
     return true;
   });
+}
+
+function renderInvitations() {
+  invitePhotoObserver.disconnect();
+  const container = byId('invitations');
+  const open = new Set(Array.from(container.querySelectorAll('details[open]'), (item) => item.dataset.id));
+  const results = filteredInvitations();
   byId('pagination').hidden = results.length < 10;
   const pageSize = Number(byId('page-size').value);
   const pageCount = Math.max(1, Math.ceil(results.length / pageSize));
@@ -995,15 +999,51 @@ byId('password-form').onsubmit = (event) => {
   });
 };
 
-byId('export').onclick = (event) => action(event.currentTarget, async () => {
-  const response = await request('export.csv');
+async function downloadExport(response, filename) {
   const url = URL.createObjectURL(await response.blob());
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'wedding-rsvps.csv';
+  link.download = filename;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+byId('export').onclick = (event) => action(event.currentTarget, async () => {
+  await downloadExport(await request('export.csv'), 'wedding-rsvps.csv');
 });
+
+const pdfDialog = byId('export-pdf-dialog');
+const pdfStatus = byId('export-pdf-status');
+const pdfButtons = ['slim', 'extended', 'close'].map(name => byId('export-pdf-' + name));
+byId('export-pdf').onclick = () => {
+  const count = filteredInvitations().length;
+  byId('export-pdf-scope').textContent = count + (count === 1 ? ' invitation matches' : ' invitations match') +
+    ' the current filters. Extended adds meal choices and dietary notes.';
+  pdfStatus.textContent = '';
+  pdfDialog.showModal();
+};
+pdfButtons[2].onclick = () => pdfDialog.close();
+pdfDialog.addEventListener('cancel', event => {
+  if (pdfButtons[2].disabled) event.preventDefault();
+});
+for (const [index, mode] of ['slim', 'extended'].entries()) {
+  pdfButtons[index].onclick = async () => {
+    for (const control of pdfButtons) control.disabled = true;
+    pdfStatus.textContent = 'Preparing PDF…';
+    try {
+      const invitationIds = filteredInvitations().map(invite => invite.id);
+      const response = await request('export.pdf', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode, invitationIds }),
+      });
+      await downloadExport(response, 'wedding-guests-' + mode + '.pdf');
+      pdfDialog.close();
+    } catch (error) {
+      pdfStatus.textContent = error.message;
+    } finally {
+      for (const control of pdfButtons) control.disabled = false;
+    }
+  };
+}
 
 function showPanel(view) {
   const panels = { guests: 'guest-panel', content: 'content-panel', builder: 'builder-panel' };

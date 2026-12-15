@@ -40,7 +40,10 @@
       <section id="guest-panel">
       <div class="toolbar">
         <h1>Guest list</h1>
-        <button id="export" type="button">Export CSV</button>
+        <div class="actions">
+          <button id="export" type="button">Export CSV</button>
+          <button id="export-pdf" type="button">Export PDF</button>
+        </div>
       </div>
       <dl class="stats" id="stats" aria-label="Active guest totals"></dl>
       <div class="layout">
@@ -156,6 +159,16 @@
       </section>
     </section>
   </main>
+  <dialog id="export-pdf-dialog" aria-labelledby="export-pdf-title">
+    <h2 id="export-pdf-title">Export guest list as PDF</h2>
+    <p id="export-pdf-scope"></p>
+    <div class="actions">
+      <button id="export-pdf-slim" type="button" class="primary">Slim PDF</button>
+      <button id="export-pdf-extended" type="button">Extended PDF</button>
+      <button id="export-pdf-close" type="button" autofocus>Cancel</button>
+    </div>
+    <p id="export-pdf-status" role="status"></p>
+  </dialog>
   <dialog id="issued" aria-labelledby="invite-qr-title">
     <div class="toolbar">
       <h2 id="invite-qr-title">Invitation QR code</h2>

@@ -85,6 +85,7 @@ Admin requests carry the Supabase access token as a bearer token.
 | GET / POST | `/api/admin/invitations/{id}/code` | Re-open the permanent invitation code or save an older invitation's matching original code for printing |
 | DELETE | `/api/admin/invitations/{id}` | Permanently delete the invitation and guest responses. Requires its current name and `phrase: "DELETE"`. |
 | GET | `/api/admin/export.csv` | Export invitations and RSVP results |
+| POST | `/api/admin/export.pdf` | Download a Slim or Extended guest-list PDF with `{mode, invitationIds}` |
 | GET | `/api/admin/content` | Load wedding content and editor fields |
 | PUT | `/api/admin/content/{section}` | Save a wedding section |
 | POST | `/api/admin/images` | Upload raw JPEG, PNG, GIF or WebP bytes, up to 8 MiB |

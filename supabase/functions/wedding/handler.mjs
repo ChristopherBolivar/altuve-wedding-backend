@@ -122,7 +122,7 @@ async function jsonBody(request) {
 const newCode = () => crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '');
 const bearer = (request) => /^Bearer ([^\s,]+)$/i.exec(request.headers.get('Authorization') ?? '')?.[1];
 
-export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins = [], sanitizeStory, codes, fetcher = fetch, logger = console }) {
+export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins = [], sanitizeStory, codes, renderGuestPdf, fetcher = fetch, logger = console }) {
   async function unwrap(operation) {
     const { data, error } = await operation;
     if (error) {
@@ -260,6 +260,28 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
       return path.endsWith('.csv')
         ? { raw: csv(invitations), mime: 'text/csv; charset=utf-8', filename: 'wedding-rsvps.csv' }
         : { body: { invitations } };
+    }
+    if (method === 'POST' && path === '/api/admin/export.pdf') {
+      const { mode, invitationIds } = await jsonBody(request);
+      if (!['slim', 'extended'].includes(mode) || !Array.isArray(invitationIds) ||
+          invitationIds.some(id => !Number.isInteger(id) || id < 1 || id > 2147483647)) {
+        throw new ApiError(422, 'Choose a PDF format and select invitations to export.');
+      }
+      const ids = new Set(invitationIds);
+      const invitations = ids.size
+        ? (await unwrap(db.rpc('wedding_list_invitations'))).filter(invitation => ids.has(invitation.id))
+        : [];
+      const addresses = new Map();
+      for (let offset = 0; offset < invitations.length; offset += 100) {
+        const batch = invitations.slice(offset, offset + 100).map(invitation => invitation.id);
+        const rows = await unwrap(db.from('guests').select('id,mailing_address').in('invitation_id', batch).eq('plus_one', false));
+        for (const row of rows) addresses.set(row.id, row.mailing_address);
+      }
+      return {
+        raw: await renderGuestPdf(invitations, addresses, mode),
+        mime: 'application/pdf',
+        filename: 'wedding-guests-' + mode + '.pdf',
+      };
     }
     const photoId = /^\/api\/admin\/invitations\/(\d{1,10})\/profile-photo$/.exec(path)?.[1];
     if (method === 'GET' && photoId && Number(photoId) <= 2147483647) {
