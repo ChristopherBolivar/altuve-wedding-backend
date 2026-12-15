@@ -181,6 +181,11 @@ button.danger:hover:not(:disabled) { background: #6c211d; }
 .builder-branch[aria-pressed=true], .builder-mobile-nav [aria-pressed=true] { background: #dce9de; border-color: #6b8471; }
 .builder-path-steps { display: grid; gap: 6px; margin: 0; padding-left: 20px; }
 .builder-path-steps button { width: 100%; text-align: left; }
+.builder-answer-route { display: grid; gap: 5px; min-width: 0; }
+.builder-answer-route + .builder-answer-route { border-top: 1px solid #dedfd3; padding-top: 8px; }
+.builder-answer-route button { justify-self: start; }
+.builder-answer-route small, .builder-path-steps small { color: #566259; }
+.builder-path-steps small { display: block; padding: 3px 5px; }
 @media (max-width: 760px) {
   .builder-mobile-nav { display: flex; margin: 8px 0; }
   #builder-panel .builder-layout { grid-template-columns: minmax(0, 1fr); }

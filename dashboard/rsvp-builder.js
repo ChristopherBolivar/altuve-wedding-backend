@@ -33,7 +33,9 @@
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const current = () => state.working;
   const sectionById = id => current().sections.find(section => section.id === id);
-  const attendanceLabels = () => current().sections[0].components[0].optionLabels;
+  const attendance = () => current().sections[0].components[0];
+  const attendanceLabels = () => attendance().optionLabels;
+  const attendanceSelection = { kind: 'field', section: 'rsvp', field: 'attendance' };
   const branchName = branch => attendanceLabels()?.[branch] || branches[branch];
   const copyLabels = {
     continueButton: 'Continue button', backButton: 'Back button', submitButton: 'Submit button',
@@ -77,9 +79,9 @@
     }
   }
 
-  function choose(next) {
+  function choose(next, tab = 'text') {
     selection = next;
-    inspector = 'text';
+    inspector = tab;
     renderOutline();
     renderSettings();
     showBuilderPane('settings', true);
@@ -104,19 +106,20 @@
     return Math.min(Math.max(index, first), last);
   }
 
-  function addField(type, section, index = section.components.length) {
+  function addField(type, section, index = section.components.length, branch = 'all') {
     if (section.components.length >= 18 || current().sections.flatMap(item => item.components).length >= 30) {
       mark('The form has reached its field limit.');
       return;
     }
     const item = {
       id: crypto.randomUUID(), type, question: type === 'choice' ? 'Choose an option' : 'New question',
-      hint: '', branch: 'all', required: false,
+      hint: '', branch, required: false,
       ...(type === 'choice' ? { options: ['Option 1', 'Option 2'] } : {}),
       ...(type === 'checkbox' ? { checkboxLabel: 'Yes' } : {}),
     };
     section.components.splice(targetIndex(section, index), 0, item);
-    selection = { kind: 'field', section: section.id, field: item.id };
+    selection = { kind: 'field', section: section.id, field: item.id,
+      ...(branch !== 'all' && { fromBranch: branch }) };
     inspector = 'text';
     changed(true);
     showBuilderPane('settings');
@@ -238,7 +241,8 @@
         const chooseField = button(item.question || 'Untitled field', () => choose({ kind: 'field', section: section.id, field: item.id }));
         chooseField.className = 'builder-select';
         chooseField.setAttribute('aria-pressed', String(selection.field === item.id));
-        const label = core[item.id] ?? (types[item.type] + ' · ' + branchName(item.branch));
+        const label = item.id === 'attendance' ? 'Edit answers & conditional logic' :
+          core[item.id] ?? (types[item.type] + ' · ' + branchName(item.branch));
         chooseField.append(node('small', label));
         row.append(chooseField);
         if (!locked.has(item.id)) {
@@ -275,6 +279,23 @@
     parent.append(wrapper);
   }
 
+  function answerRoutes(settings) {
+    const routes = node('fieldset', '');
+    routes.className = 'builder-setting-group builder-answer-routes';
+    routes.append(node('legend', 'Answer options & conditional logic'));
+    for (const [branch, outcome] of Object.entries(outcomes)) {
+      const route = node('div', '');
+      route.className = 'builder-answer-route';
+      settingField(route, outcome.status + ' answer label', attendanceLabels()[branch],
+        value => { attendanceLabels()[branch] = value; }, { max: 80 });
+      route.append(node('small', outcome.summary),
+        button('Edit ' + outcome.status.toLowerCase() + ' path',
+          () => choose({ kind: 'path', branch, section: 'rsvp' })));
+      routes.append(route);
+    }
+    settings.append(routes);
+  }
+
   function renderSettings() {
     const settings = byId('builder-settings');
     settings.replaceChildren();
@@ -284,8 +305,9 @@
       tab.setAttribute('aria-pressed', String(tab.dataset.inspector === inspector));
     }
     byId('builder-settings-title').textContent = {
-      intro: 'Invitation opening', section: 'Section settings', field: 'Field settings', copy: 'Form settings',
-      path: selection.kind === 'path' ? branchName(selection.branch) + ' path' : '',
+      intro: 'Invitation opening', section: 'Section settings',
+      field: selection.field === 'attendance' ? 'Attendance' : 'Field settings', copy: 'Form settings',
+      path: selection.kind === 'path' ? outcomes[selection.branch].status + ' path' : '',
     }[selection.kind];
     if (selection.kind === 'copy') {
       const groups = {
@@ -320,15 +342,29 @@
     if (selection.kind === 'path') {
       const branch = selection.branch;
       const outcome = outcomes[branch];
-      const heading = node('p', 'When the guest selects ' + branchName(branch) + ', they see:');
+      settings.append(button('Back to attendance options', () => choose(attendanceSelection, 'logic')));
+      settingField(settings, 'Answer label', attendanceLabels()[branch],
+        value => { attendanceLabels()[branch] = value; }, { max: 80 });
+      const heading = node('h3', 'Questions on this path');
       const steps = document.createElement('ol');
       steps.className = 'builder-path-steps';
       for (const step of previewSteps(branch, false, true).filter(item => !item.opening && item.type !== 'confirmation')) {
         const followUp = node('li', '');
-        followUp.append(button(step.wording || 'Untitled field', () => choose({ kind: 'field', section: step.sectionId, field: step.id })));
+        followUp.append(button(step.wording || 'Untitled field', () => choose({
+          kind: 'field', section: step.sectionId, field: step.id, fromBranch: branch,
+        })));
+        if (step.condition) followUp.append(node('small', 'Conditional question'));
         steps.append(followUp);
       }
-      settings.append(heading, steps, node('p', 'After the last step, save as ' + outcome.status + '.'));
+      const addLabel = node('label', 'Add a question to this path');
+      const fieldType = document.createElement('select');
+      fieldType.append(new Option('Choose a field type', ''), ...Object.entries(types).map(([key, name]) => new Option(name, key)));
+      addLabel.append(fieldType);
+      const add = button('Add question', () => {
+        if (fieldType.value) addField(fieldType.value, selectedSection(), undefined, branch);
+      }, true);
+      fieldType.onchange = () => { add.disabled = !fieldType.value; };
+      settings.append(heading, steps, addLabel, add, node('p', 'After the last step, save as ' + outcome.status + '.'));
       settingField(settings, 'Confirmation heading', current().copy[outcome.title],
         value => { current().copy[outcome.title] = value; }, { max: 100 });
       settingField(settings, 'Confirmation message', current().copy[outcome.message],
@@ -350,6 +386,9 @@
       return;
     }
     const item = section.components.find(component => component.id === selection.field);
+    if (selection.fromBranch) {
+      settings.append(button('Back to path', () => choose({ kind: 'path', branch: selection.fromBranch, section: 'rsvp' })));
+    }
     if (inspector === 'buttons') {
       settingField(settings, 'Continue button override', item.continueLabel,
         value => { item.continueLabel = value; }, { max: 50 });
@@ -361,8 +400,7 @@
     if (inspector === 'logic') {
       if (core[item.id]) {
         if (item.type === 'attendance') {
-          settings.append(node('p', 'Each answer opens its own path. Choose a path to review its follow-ups and confirmation.'));
-          settings.append(branchPicker());
+          answerRoutes(settings);
         } else {
           const notes = {
             companion: 'Shown when a plus-one is attending.', meal: 'Shown to attending guests when meals are configured.',
@@ -430,9 +468,7 @@
     settingField(settings, 'Helper text', item.hint, value => { item.hint = value; }, { max: 250, multiline: true });
     if (item.type === 'attendance') {
       settings.append(node('p', 'Use {date} to insert the date and time, including “on”.'));
-      for (const [key, label] of Object.entries({ attending: 'Attending choice', declined: 'Declining choice', tentative: 'Tentative choice' })) {
-        settingField(settings, label, item.optionLabels[key], value => { item.optionLabels[key] = value; }, { max: 80 });
-      }
+      answerRoutes(settings);
     }
     if (item.companionQuestion !== undefined) {
       settingField(settings, 'Plus-one wording', item.companionQuestion, value => { item.companionQuestion = value; }, { max: 180 });
