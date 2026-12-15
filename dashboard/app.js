@@ -165,15 +165,28 @@ const rsvpLabels = { pending: 'Pending', attending: 'Attending', declined: 'Decl
 function renderStats() {
   const guests = invitations.filter((invite) => !invite.archived).flatMap((invite) => invite.guests);
   const totals = [
-    ['Invited', guests.length],
-    ['Attending', guests.filter((guest) => guest.attending === true).length],
-    ['Declined', guests.filter((guest) => guest.attending === false).length],
-    ['Tentative', guests.filter((guest) => rsvpStatus(guest) === 'tentative').length],
-    ['Pending', guests.filter((guest) => rsvpStatus(guest) === 'pending').length],
+    ['Invited', 'active', guests.length],
+    ...['attending', 'declined', 'tentative', 'pending'].map(status =>
+      [rsvpLabels[status], status, guests.filter(guest => rsvpStatus(guest) === status).length]),
   ];
-  byId('stats').replaceChildren(...totals.map(([label, total]) => {
+  byId('stats').replaceChildren(...totals.map(([label, filter, total]) => {
     const tile = document.createElement('div');
-    tile.append(node('dt', label), node('dd', total));
+    const link = node('a', label);
+    link.href = '#invitation-list';
+    link.setAttribute('aria-label', label + ', ' + total + (total === 1 ? ' guest' : ' guests') + '. View invitations');
+    link.onclick = event => {
+      event.preventDefault();
+      const list = byId('invitation-list');
+      list.open = true;
+      byId('search').value = '';
+      byId('filter').value = filter;
+      firstPage();
+      list.scrollIntoView({ block: 'start' });
+      byId('filter').focus({ preventScroll: true });
+    };
+    const term = node('dt', '');
+    term.append(link);
+    tile.append(term, node('dd', total));
     return tile;
   }));
 }
@@ -811,7 +824,8 @@ function renderInvitations() {
     if (filter === 'all') return true;
     if (filter === 'archived') return invite.archived;
     if (invite.archived) return false;
-    if (filter === 'pending') return !invite.respondedAt;
+    if (Object.hasOwn(rsvpLabels, filter)) return invite.guests.some(guest => rsvpStatus(guest) === filter);
+    if (filter === 'unanswered') return !invite.respondedAt;
     if (filter === 'responded') return Boolean(invite.respondedAt);
     return true;
   });
