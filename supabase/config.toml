@@ -1,0 +1,18 @@
+project_id = "wedding-rsvp"
+[api]
+port = 55421
+[db]
+port = 55422
+shadow_port = 55420
+[studio]
+port = 55423
+[local_smtp]
+port = 55424
+[analytics]
+enabled = false
+
+[auth]
+enable_signup = false
+[functions.wedding]
+verify_jwt = false
+entrypoint = "./functions/wedding/index.ts"

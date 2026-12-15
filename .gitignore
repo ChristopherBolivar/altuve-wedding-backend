@@ -1,0 +1,15 @@
+__pycache__/
+*.sqlite3*
+.env
+supabase/.temp/
+supabase/.branches/
+supabase/functions/.env*
+!supabase/functions/.env.local.example
+
+# Build output and the retired local SQLite preview.
+/dist/
+/app.py
+/wedding_content.py
+/dashboard.html
+/dashboard.css
+/dashboard.js

@@ -1,0 +1,318 @@
+import { sections } from './sections.mjs';
+import { codeHash } from './codes.mjs';
+import { allContent, ApiError, calendarFile, calendarLinks, clean, csv, imagePath, imageTypes, validateFields } from './domain.mjs';
+
+const ROOT = '/functions/v1/wedding';
+const BUCKET = 'wedding-gallery';
+const MAX_JSON = 512 * 1024;
+const MAX_IMAGE = 8 * 1024 * 1024;
+
+async function readBytes(request, limit) {
+  const declared = Number(request.headers.get('Content-Length') ?? 0);
+  if (declared > limit) throw new ApiError(413, 'Request body is too large.');
+  const reader = request.body?.getReader();
+  if (!reader) return new Uint8Array();
+  const chunks = [];
+  let length = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      length += value.length;
+      if (length > limit) {
+        await reader.cancel();
+        throw new ApiError(413, 'Request body is too large.');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return bytes;
+}
+
+async function jsonBody(request) {
+  if (request.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() !== 'application/json') {
+    throw new ApiError(415, 'Send application/json.');
+  }
+  const bytes = await readBytes(request, MAX_JSON);
+  let data;
+  try {
+    data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  } catch {
+    throw new ApiError(400, 'Invalid JSON.');
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new ApiError(400, 'Expected a JSON object.');
+  return data;
+}
+
+const newCode = () => crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '');
+const bearer = (request) => /^Bearer ([^\s,]+)$/i.exec(request.headers.get('Authorization') ?? '')?.[1];
+
+export function createHandler({ db, url, anonKey, allowedOrigins, sanitizeStory, codes, fetcher = fetch, logger = console }) {
+  async function unwrap(operation) {
+    const { data, error } = await operation;
+    if (error) {
+      if (/^PT4\d\d$/.test(error.code ?? '')) throw new ApiError(Number(error.code.slice(2)), error.message);
+      logger.error('Wedding storage or database operation failed', error.code ?? error.statusCode ?? 'unknown');
+      throw new ApiError(503, 'The wedding service is temporarily unavailable.');
+    }
+    return data;
+  }
+
+  async function admin(token) {
+    if (!token) throw new ApiError(401, 'Sign in to continue.');
+    const { data, error } = await db.auth.getUser(token);
+    if (error || !data?.user?.id) {
+      if (error?.status === 429) throw new ApiError(429, 'Too many requests. Try again shortly.');
+      throw new ApiError(401, 'Sign in to continue.');
+    }
+    const record = await unwrap(db.from('wedding_admins').select('handle').eq('user_id', data.user.id).maybeSingle());
+    if (!record) throw new ApiError(403, 'This account does not have dashboard access.');
+    return record.handle;
+  }
+
+  async function content() {
+    return allContent(await unwrap(db.from('wedding_content').select('section,content')));
+  }
+
+  async function upstreamAuth(path, method, data, token) {
+    const headers = { apikey: anonKey };
+    if (token) headers.Authorization = 'Bearer ' + token;
+    if (data !== undefined) headers['Content-Type'] = 'application/json';
+    const response = await fetcher(url + '/auth/v1/' + path, {
+      method, headers, body: data === undefined ? undefined : JSON.stringify(data),
+    });
+    if (response.status === 429) throw new ApiError(429, 'Too many attempts. Try again shortly.');
+    if (response.status >= 500) throw new ApiError(503, 'Sign-in is temporarily unavailable.');
+    return response;
+  }
+
+  async function adminRoute(request, path, token) {
+    const method = request.method;
+    if (path === '/api/admin/login' && method === 'POST') {
+      const body = await jsonBody(request);
+      const email = clean(body.email, 254, true);
+      if (!email.includes('@') || typeof body.password !== 'string' || !body.password || body.password.length > 1024) {
+        throw new ApiError(422, 'Enter your email and password.');
+      }
+      const response = await upstreamAuth('token?grant_type=password', 'POST', { email, password: body.password });
+      if (!response.ok) throw new ApiError(401, 'Email or password is incorrect.');
+      const session = await response.json();
+      if (!session.access_token) throw new ApiError(503, 'Sign-in is temporarily unavailable.');
+      const handle = await admin(session.access_token);
+      return { body: { accessToken: session.access_token, handle } };
+    }
+
+    const handle = await admin(token);
+    if (path === '/api/admin/session' && method === 'GET') return { body: { handle } };
+    if (path === '/api/admin/logout' && method === 'POST') {
+      await jsonBody(request);
+      const response = await upstreamAuth('logout?scope=local', 'POST', undefined, token);
+      if (!response.ok && response.status !== 401) throw new ApiError(502, 'Sign-out could not be confirmed.');
+      return { body: { signedIn: false } };
+    }
+    if (path === '/api/admin/password' && method === 'PUT') {
+      const { password } = await jsonBody(request);
+      if (typeof password !== 'string' || password.length < 16 || password.length > 72 ||
+          new TextEncoder().encode(password).length > 72) {
+        throw new ApiError(422, 'Use a password of 16 to 72 bytes.');
+      }
+      const response = await upstreamAuth('user', 'PUT', { password }, token);
+      if (!response.ok) throw new ApiError(422, 'Choose a different password or request a fresh invitation link.');
+      return { body: { updated: true } };
+    }
+
+    if (path === '/api/admin/content' && method === 'GET') return { body: { content: await content(), sections } };
+    const section = /^\/api\/admin\/content\/(\w+)$/.exec(path)?.[1];
+    if (method === 'PUT' && section && Object.hasOwn(sections, section)) {
+      const value = validateFields(await jsonBody(request), sections[section][1], sanitizeStory);
+      function validateEnd(start, end, label) {
+        if (end && (!start || Date.parse(end) <= Date.parse(start))) {
+          throw new ApiError(422, `${label} end time must follow its start time.`);
+        }
+      }
+      if (section === 'hero' || section === 'saveTheDate') {
+        const existing = await content();
+        validateEnd(section === 'hero' ? value.startsAt : existing.hero.startsAt,
+          section === 'saveTheDate' ? value.calendarEndsAt : existing.saveTheDate.calendarEndsAt, 'The wedding');
+      }
+      if (section === 'schedule') {
+        for (const event of value.events) validateEnd(event.startsAt, event.endsAt, event.title || 'The event');
+      }
+      if (section === 'gallery') {
+        for (const photo of value.photos) {
+          if (!photo.url) throw new ApiError(422, 'Upload an image for each entry or remove the entry.');
+        }
+        const ids = [...new Set(value.photos.map(({ url }) => imagePath.exec(url)?.[1]).filter(Boolean))];
+        if (ids.length) {
+          const images = await unwrap(db.from('wedding_images').select('id').in('id', ids));
+          if (images.length !== ids.length) throw new ApiError(422, 'A gallery image could not be found. Upload it again.');
+        }
+      }
+      await unwrap(db.from('wedding_content').upsert({ section, content: value }));
+      return { body: { content: value } };
+    }
+
+    if (path === '/api/admin/images' && method === 'POST') {
+      const mime = request.headers.get('Content-Type')?.trim().toLowerCase();
+      if (!mime || !Object.hasOwn(imageTypes, mime)) throw new ApiError(415, 'Choose a JPEG, PNG, GIF or WebP image.');
+      const bytes = await readBytes(request, MAX_IMAGE);
+      if (bytes.length < 12 || !imageTypes[mime](bytes)) throw new ApiError(422, 'The image does not match its file type.');
+      const id = crypto.randomUUID();
+      await unwrap(db.storage.from(BUCKET).upload(id, bytes, { contentType: mime, upsert: false }));
+      try {
+        await unwrap(db.from('wedding_images').insert({ id, mime }));
+      } catch (error) {
+        await db.storage.from(BUCKET).remove([id]);
+        throw error;
+      }
+      return { status: 201, body: { url: '/api/wedding/images/' + id } };
+    }
+    if (method === 'GET' && path.startsWith('/api/admin/images/')) {
+      const match = imagePath.exec(path.replace('/api/admin/images/', '/api/wedding/images/'));
+      if (match) return image(match[1]);
+    }
+
+    if (method === 'GET' && ['/api/admin/invitations', '/api/admin/export.csv'].includes(path)) {
+      const invitations = await unwrap(db.rpc('wedding_list_invitations'));
+      return path.endsWith('.csv')
+        ? { raw: csv(invitations), mime: 'text/csv; charset=utf-8', filename: 'wedding-rsvps.csv' }
+        : { body: { invitations } };
+    }
+    if (method === 'POST' && path === '/api/admin/invitations') {
+      const data = await jsonBody(request);
+      const legacy = !Object.hasOwn(data, 'guestName');
+      if (legacy && (!Array.isArray(data.guests) || data.guests.length !== 1)) {
+        throw new ApiError(422, 'Create one invitation per named guest.');
+      }
+      const name = clean(legacy ? data.guests[0] : data.guestName, 120, true);
+      const plusOne = legacy ? (data.plusOnes ?? 0) : (data.plusOne ?? false);
+      if (legacy ? ![0, 1].includes(plusOne) : typeof plusOne !== 'boolean') {
+        throw new ApiError(422, 'Each guest can have one optional plus-one.');
+      }
+      const code = newCode();
+      const digest = await codeHash(code);
+      const invitation = await unwrap(db.rpc('wedding_create_invitation', {
+        p_name: name, p_hash: digest, p_guests: [name], p_plus_ones: plusOne ? 1 : 0,
+        p_code_encrypted: await codes.seal(code, digest),
+      }));
+      return { status: 201, body: { invitation, code } };
+    }
+    const codePath = /^\/api\/admin\/invitations\/(\d{1,10})\/code$/.exec(path);
+    if (codePath && Number(codePath[1]) <= 2147483647 && ['GET', 'POST'].includes(method)) {
+      const id = Number(codePath[1]);
+      const invite = await unwrap(db.from('invitations').select('name,token_hash,code_encrypted').eq('id', id).maybeSingle());
+      if (!invite) throw new ApiError(404, 'Invitation not found.');
+      if (method === 'GET') {
+        if (!invite.code_encrypted) throw new ApiError(409, 'Enter the original code to make this earlier invitation printable.');
+        return { body: { code: await codes.open(invite.code_encrypted, invite.token_hash), invitation: { id, name: invite.name } } };
+      }
+      const data = await jsonBody(request);
+      const code = clean(data.code, 100, true);
+      if (!/^[A-Za-z0-9_-]{24,100}$/.test(code) || await codeHash(code) !== invite.token_hash) {
+        throw new ApiError(422, 'The code does not match this invitation.');
+      }
+      const encrypted = await codes.seal(code, invite.token_hash);
+      const updated = await unwrap(db.from('invitations').update({ code_encrypted: encrypted })
+        .eq('id', id).eq('token_hash', invite.token_hash).select('id').maybeSingle());
+      if (!updated) throw new ApiError(409, 'This invitation changed or was deleted. Refresh and try again.');
+      return { body: { code, invitation: { id, name: invite.name } } };
+    }
+    const invitePath = /^\/api\/admin\/invitations\/(\d{1,10})$/.exec(path);
+    if (invitePath && Number(invitePath[1]) <= 2147483647 && method === 'DELETE') {
+      const data = await jsonBody(request);
+      if (data.phrase !== 'DELETE') throw new ApiError(422, 'Type DELETE to confirm permanent deletion.');
+      const name = clean(data.name, 120, true);
+      const deleted = await unwrap(db.from('invitations').delete()
+        .eq('id', Number(invitePath[1])).eq('name', name).select('id').maybeSingle());
+      if (!deleted) throw new ApiError(409, 'This invitation changed or was deleted. Refresh and try again.');
+      return { body: { deleted: true } };
+    }
+    if (invitePath && Number(invitePath[1]) <= 2147483647 && method === 'PATCH') {
+      const data = await jsonBody(request);
+      const name = Object.hasOwn(data, 'name') ? clean(data.name, 120, true) : null;
+      const archived = Object.hasOwn(data, 'archived') ? data.archived : null;
+      if (Object.hasOwn(data, 'archived') && typeof archived !== 'boolean') throw new ApiError(422, 'Archived must be true or false.');
+      const invitation = await unwrap(db.rpc('wedding_update_invitation', {
+        p_id: Number(invitePath[1]), p_name: name, p_archived: archived,
+      }));
+      if (!invitation) throw new ApiError(404, 'Invitation not found.');
+      return { body: { invitation } };
+    }
+    throw new ApiError(404, 'Endpoint not found.');
+  }
+
+  async function image(id) {
+    const record = await unwrap(db.from('wedding_images').select('mime').eq('id', id).maybeSingle());
+    if (!record) throw new ApiError(404, 'Image not found.');
+    return { raw: await unwrap(db.storage.from(BUCKET).download(id)), mime: record.mime };
+  }
+
+  async function route(request, path) {
+    const token = bearer(request);
+    const method = request.method;
+    if (path.startsWith('/api/admin/')) return adminRoute(request, path, token);
+    if (method === 'GET' && path === '/health') {
+      await unwrap(db.from('wedding_settings').select('id').single());
+      return { body: { status: 'ok' } };
+    }
+    if (path === '/api/rsvp' && ['GET', 'PUT'].includes(method)) {
+      if (!token) throw new ApiError(401, 'An invitation code is required.');
+      if (!/^[A-Za-z0-9_-]{24,100}$/.test(token)) throw new ApiError(404, 'Invitation code is invalid or inactive.');
+      const data = method === 'PUT' ? await jsonBody(request) : null;
+      if (data && !Array.isArray(data.guests)) throw new ApiError(422, 'Provide one response for each invited guest.');
+      return { body: await unwrap(db.rpc('wedding_rsvp', { p_hash: await codeHash(token), p_answers: data?.guests ?? null })) };
+    }
+    if (method === 'GET' && ['/api/wedding', '/api/wedding/calendar.ics'].includes(path)) {
+      const [publicContent, settings] = await Promise.all([
+        content(), unwrap(db.from('wedding_settings').select('deadline,calendar_uid').single()),
+      ]);
+      return path.endsWith('.ics')
+        ? { raw: calendarFile(publicContent, settings.calendar_uid), mime: 'text/calendar; charset=utf-8', filename: 'wedding.ics' }
+        : { body: { content: publicContent, calendar: calendarLinks(publicContent), rsvpDeadline: settings.deadline } };
+    }
+    const match = imagePath.exec(path);
+    if (method === 'GET' && match) {
+      const gallery = await unwrap(db.from('wedding_content').select('content').eq('section', 'gallery').maybeSingle());
+      if (!gallery?.content.photos.some((photo) => photo.url === path)) throw new ApiError(404, 'Image not found.');
+      return image(match[1]);
+    }
+    throw new ApiError(404, 'Endpoint not found.');
+  }
+
+  return async (request) => {
+    const origin = request.headers.get('Origin');
+    const headers = new Headers({
+      'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', Vary: 'Origin',
+      'Referrer-Policy': 'no-referrer',
+    });
+    if (origin && allowedOrigins.includes(origin)) {
+      headers.set('Access-Control-Allow-Origin', origin);
+      headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+      headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    }
+    try {
+      if (origin && !allowedOrigins.includes(origin)) throw new ApiError(403, 'This origin is not allowed.');
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
+      const pathname = new URL(request.url).pathname;
+      const prefix = pathname.startsWith(ROOT + '/') ? ROOT : '/wedding';
+      const path = pathname.startsWith(prefix + '/') ? pathname.slice(prefix.length) : pathname;
+      const result = await route(request, path);
+      headers.set('Content-Type', result.mime ?? 'application/json; charset=utf-8');
+      if (result.filename) headers.set('Content-Disposition', `attachment; filename="${result.filename}"`);
+      return new Response(result.raw ?? JSON.stringify(result.body), { status: result.status ?? 200, headers });
+    } catch (error) {
+      if (!(error instanceof ApiError)) logger.error('Unexpected wedding request failure', error?.name ?? 'unknown');
+      headers.set('Content-Type', 'application/json; charset=utf-8');
+      return new Response(JSON.stringify({ error: error instanceof ApiError ? error.message : 'The wedding service is temporarily unavailable.' }),
+        { status: error instanceof ApiError ? error.status : 503, headers });
+    }
+  };
+}
