@@ -125,21 +125,56 @@ export function calendarFile(content, uid) {
   return folded.join('\r\n') + '\r\n';
 }
 
-export function csv(invites) {
-  const rows = [['Invitation', 'Guest', 'Plus-one name', 'RSVP', 'RSVP reason', 'Meal', 'Dietary notes', 'Responded at', 'Archived']];
+export function csv(invites, addresses, additional) {
+  const rows = [[
+    'Guest', 'Display name', 'Street address', 'Apartment, suite, or unit', 'City', 'State or region',
+    'Postal code', 'Country', 'Languages spoken', 'Preferred language', 'Relationship', 'Related to',
+    'Wedding party role', 'RSVP', 'RSVP reason', 'Meal', 'Dietary notes',
+    'Plus-one allowed', 'Plus-one name', 'Plus-one RSVP', 'Plus-one RSVP reason', 'Plus-one meal', 'Plus-one dietary notes',
+    'Invitation', 'Responded at', 'Archived', 'Guest wishes', 'Permission to display wishes', 'Additional RSVP answers',
+  ]];
+  const languageNames = { en: 'English', es: 'Spanish' };
+  const labels = { tentative: 'Tentative', pending: 'Pending', attending: 'Attending', declined: 'Declined' };
+  const rsvp = guest => labels[guest.rsvpStatus] ??
+    (guest.attending == null ? 'Pending' : guest.attending ? 'Attending' : 'Declined');
+  const capitalize = value => value ? value[0].toUpperCase() + value.slice(1) : '';
   for (const invite of invites) {
-    for (const guest of invite.guests) {
-      rows.push([invite.name, guest.name, guest.companionName,
-        guest.rsvpStatus === 'tentative' ? 'Tentative' : guest.attending === null ? 'Pending' : guest.attending ? 'Attending' : 'Declined',
-        guest.reason || '',
-        guest.meal, guest.dietary, invite.respondedAt ?? '', invite.archived ? 'Yes' : 'No']);
+    const named = invite.guests.filter(guest => !guest.plusOne);
+    const companions = invite.guests.filter(guest => guest.plusOne);
+    const extra = additional.get(invite.id) ?? {};
+    const answers = Object.entries(extra.rsvp_form_answers ?? {});
+    for (const [index, guest] of named.entries()) {
+      const address = addresses.get(guest.id) ?? {};
+      const plusOnes = index === 0 ? companions : [];
+      const companionValues = get => plusOnes.map(get).join('\n');
+      const languages = address.languagesSpoken ?? [];
+      const preferred = languages.length === 1 ? languages[0] : address.preferredLanguage;
+      const relationship = address.relationship === 'other' ? address.relationshipOther : capitalize(address.relationship);
+      const role = address.partyRole === 'other' ? address.partyRoleOther : capitalize((address.partyRole || 'guest').replaceAll('-', ' '));
+      const companionIds = new Set([String(guest.id), ...plusOnes.map(person => String(person.id))]);
+      const formAnswers = answers.filter(([key]) => {
+        const separator = key.lastIndexOf(':');
+        return separator < 0 || companionIds.has(key.slice(separator + 1));
+      }).map(([, answer]) => (answer.guest ? answer.guest + ' - ' : '') + answer.question + ': ' + answer.answer).join('\n');
+      rows.push([
+        guest.name, named.length === 1 && invite.displayName !== guest.name ? invite.displayName : '',
+        address.line1, address.line2, address.city, address.region, address.postalCode, address.country,
+        languages.map(language => languageNames[language]).filter(Boolean).join(', '), languageNames[preferred],
+        relationship, capitalize(address.relationshipTo), role,
+        rsvp(guest), guest.reason, guest.meal, guest.dietary,
+        plusOnes.length ? 'Yes' : 'No', companionValues(person => person.companionName), companionValues(rsvp),
+        companionValues(person => person.reason), companionValues(person => person.meal), companionValues(person => person.dietary),
+        invite.name, invite.respondedAt, invite.archived ? 'Yes' : 'No',
+        extra.guest_wish, extra.guest_wish ? (extra.wish_public_consent ? 'Yes' : 'No') : '', formAnswers,
+      ]);
     }
   }
   const cell = (value) => {
-    const guarded = /^[\s]*[=+@-]|^[\t\r\n]/.test(value) ? "'" + value : value;
+    const text = String(value ?? '');
+    const guarded = /^[\s]*[=+@-]|^[\t\r\n]/.test(text) ? "'" + text : text;
     return '"' + guarded.replace(/"/g, '""') + '"';
   };
-  return rows.map((row) => row.map(cell).join(',')).join('\r\n') + '\r\n';
+  return '\uFEFF' + rows.map(row => row.map(cell).join(',')).join('\r\n') + '\r\n';
 }
 
 export const imageTypes = {

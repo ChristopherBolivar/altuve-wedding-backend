@@ -149,6 +149,16 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
     return allContent(await unwrap(db.from('wedding_content').select('section,content')));
   }
 
+  async function guestMailingAddresses(invitationIds) {
+    const addresses = new Map();
+    for (let offset = 0; offset < invitationIds.length; offset += 100) {
+      const batch = invitationIds.slice(offset, offset + 100);
+      const rows = await unwrap(db.from('guests').select('id,mailing_address').in('invitation_id', batch).eq('plus_one', false));
+      for (const row of rows) addresses.set(row.id, row.mailing_address);
+    }
+    return addresses;
+  }
+
   async function profilePhoto(id) {
     const bucket = db.storage.from(PROFILE_BUCKET);
     const key = String(id);
@@ -255,11 +265,21 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
       if (match) return image(match[1]);
     }
 
-    if (method === 'GET' && ['/api/admin/invitations', '/api/admin/export.csv'].includes(path)) {
+    if (method === 'GET' && path === '/api/admin/invitations') {
       const invitations = await unwrap(db.rpc('wedding_list_invitations'));
-      return path.endsWith('.csv')
-        ? { raw: csv(invitations), mime: 'text/csv; charset=utf-8', filename: 'wedding-rsvps.csv' }
-        : { body: { invitations } };
+      return { body: { invitations } };
+    }
+    if (method === 'GET' && path === '/api/admin/export.csv') {
+      const invitations = await unwrap(db.rpc('wedding_list_invitations'));
+      const ids = invitations.map(invitation => invitation.id);
+      const additional = new Map();
+      for (let offset = 0; offset < ids.length; offset += 100) {
+        const rows = await unwrap(db.from('invitations')
+          .select('id,guest_wish,wish_public_consent,rsvp_form_answers').in('id', ids.slice(offset, offset + 100)));
+        for (const row of rows) additional.set(row.id, row);
+      }
+      const addresses = await guestMailingAddresses(ids);
+      return { raw: csv(invitations, addresses, additional), mime: 'text/csv; charset=utf-8', filename: 'wedding-rsvps.csv' };
     }
     if (method === 'POST' && path === '/api/admin/export.pdf') {
       const { mode, invitationIds } = await jsonBody(request);
@@ -271,12 +291,7 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
       const invitations = ids.size
         ? (await unwrap(db.rpc('wedding_list_invitations'))).filter(invitation => ids.has(invitation.id))
         : [];
-      const addresses = new Map();
-      for (let offset = 0; offset < invitations.length; offset += 100) {
-        const batch = invitations.slice(offset, offset + 100).map(invitation => invitation.id);
-        const rows = await unwrap(db.from('guests').select('id,mailing_address').in('invitation_id', batch).eq('plus_one', false));
-        for (const row of rows) addresses.set(row.id, row.mailing_address);
-      }
+      const addresses = await guestMailingAddresses(invitations.map(invitation => invitation.id));
       return {
         raw: await renderGuestPdf(invitations, addresses, mode, async id => {
           try {
