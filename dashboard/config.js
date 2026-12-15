@@ -1,5 +1,7 @@
-// Use the Supabase project origin for a deployed dashboard.
-window.WEDDING_SUPABASE_URL = 'http://127.0.0.1:55421';
+const localDashboard = ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
+window.WEDDING_SUPABASE_URL = localDashboard
+  ? 'http://127.0.0.1:55421'
+  : 'https://qfretwtxfkrofoqrkrly.supabase.co';
 
-// Set this to the guest-facing RSVP page when it is ready, e.g. https://wedding.example/rsvp.
+// Set this to the guest-facing RSVP page once it is ready.
 window.WEDDING_RSVP_URL = '';
