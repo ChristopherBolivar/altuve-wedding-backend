@@ -447,6 +447,8 @@
       return;
     }
     if (selection.kind === 'intro') {
+      const basics = button('Edit couple names and wedding date', () => action(basics, () => openWeddingContent(true)));
+      settings.append(node('p', 'The couple names and wedding date come from Wedding content → Wedding basics.'), basics);
       settingField(settings, 'Opening with couple names', current().introduction,
         value => { current().introduction = value; }, { multiline: true, max: 250, variables: true, spanish: [current().spanish, 'introduction'] });
       settingField(settings, 'Opening without couple names', current().introductionFallback,

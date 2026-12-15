@@ -1299,7 +1299,7 @@ function editorFields(container, schema, values, imageUploads = []) {
       endsAt: 'End date and time',
       calendarEndsAt: 'Calendar end date and time',
     }[key] : null;
-    const label = node('label', name || (key === 'alt' ? 'Alt text' : fieldLabel(key)));
+    const label = node('label', name || ({ alt: 'Alt text', coupleNames: 'Couple’s names' })[key] || fieldLabel(key));
     const custom = { datetime: dateEditor, rich: storyEditor, image: imageEditor }[kind];
     if (custom) {
       const [element, read, upload] = custom(label, values[key] || '');
@@ -1326,7 +1326,7 @@ function editorFields(container, schema, values, imageUploads = []) {
 }
 
 byId('show-guests').onclick = () => showPanel(false);
-byId('show-content').onclick = (event) => action(event.currentTarget, async () => {
+async function openWeddingContent(showBasics = false) {
   const editor = byId('content-editor');
   if (!editor.hasChildNodes()) {
     const { sections, content } = await api('content');
@@ -1356,12 +1356,19 @@ byId('show-content').onclick = (event) => action(event.currentTarget, async () =
           save.disabled = Number(form.dataset.uploads) > 0;
         }
       };
-      section.append(node('summary', title), form);
+      if (key === 'hero') section.id = 'wedding-basics';
+      section.append(node('summary', key === 'hero' ? 'Wedding basics' : title), form);
       editor.append(section);
     }
   }
   showPanel(true);
-});
+  if (showBasics) {
+    const basics = byId('wedding-basics');
+    basics.open = true;
+    basics.querySelector('summary').focus();
+  }
+}
+byId('show-content').onclick = event => action(event.currentTarget, () => openWeddingContent());
 
 init().catch((error) => {
   signedIn(false);
