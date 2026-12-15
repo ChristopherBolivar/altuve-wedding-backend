@@ -788,11 +788,24 @@ function storyEditor(label, value) {
   return [container, () => quill.getLength() > 1 ? quill.getSemanticHTML() : ''];
 }
 
+const supportedPhotoTypes = 'image/jpeg,image/png,image/gif,image/webp';
+
+async function photoMime(file) {
+  if (file.size > 8 * 1024 * 1024) throw new Error('This photo exceeds the 8 MiB limit.');
+  const bytes = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+  const signature = String.fromCharCode(...bytes);
+  if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return 'image/jpeg';
+  if (signature.startsWith('\x89PNG\r\n\x1a\n')) return 'image/png';
+  if (/^GIF8[79]a/.test(signature)) return 'image/gif';
+  if (signature.startsWith('RIFF') && signature.slice(8) === 'WEBP') return 'image/webp';
+  throw new Error('Choose a JPEG, PNG, GIF, or WebP photo.');
+}
+
 function imageEditor(label, value) {
   const container = document.createElement('div');
   const input = document.createElement('input');
   input.type = 'file';
-  input.accept = 'image/jpeg,image/png,image/gif,image/webp';
+  input.accept = supportedPhotoTypes;
   const preview = document.createElement('img');
   preview.className = 'gallery-preview';
   preview.alt = 'Uploaded photo preview';
@@ -817,27 +830,30 @@ function imageEditor(label, value) {
   }
   show();
   async function upload(file) {
-    if (!file) return;
+    if (!file) return false;
     const form = input.closest('form');
-    if (!form) return;
+    if (!form) return false;
     form.dataset.uploads = Number(form.dataset.uploads || 0) + 1;
     input.disabled = true;
-    status.textContent = 'Uploading…';
+    status.textContent = 'Uploading ' + file.name + '…';
     try {
+      const mime = await photoMime(file);
       const response = await request('images', {
-        method: 'POST', headers: { 'Content-Type': file.type }, body: file,
+        method: 'POST', headers: { 'Content-Type': mime }, body: file,
       });
       url = (await response.json()).url;
       status.textContent = 'Uploaded. Save the gallery to publish this photo.';
       await show();
+      return true;
     } catch (error) {
-      status.textContent = error.message;
+      status.textContent = file.name + ' — ' + error.message;
+      return false;
     } finally {
       form.dataset.uploads = Number(form.dataset.uploads) - 1;
       input.disabled = false;
       input.value = '';
     }
-  };
+  }
   input.onchange = () => upload(input.files[0]);
   label.textContent = 'Upload photo';
   label.append(input);
@@ -887,42 +903,78 @@ function editorFields(container, schema, values, imageUploads = []) {
       if (key === 'photos' && kind.url === 'image') {
         const drop = document.createElement('div');
         drop.className = 'gallery-drop';
-        const instructions = node('p', 'Drop photos here or choose files.');
+        const instructions = node('p', 'Drop photos here or choose files. JPEG, PNG, GIF, or WebP, up to 8 MiB each.');
         const picker = document.createElement('input');
         picker.type = 'file';
         picker.multiple = true;
-        picker.accept = 'image/jpeg,image/png,image/gif,image/webp';
+        picker.accept = supportedPhotoTypes;
         picker.setAttribute('aria-label', 'Choose gallery photos');
         const notice = node('p', '');
         notice.setAttribute('role', 'status');
+        const queue = [];
+        let running = false;
+        let uploaded = 0;
+        let failed = 0;
+        let skipped = 0;
+
         async function addFiles(files) {
           const form = group.closest('form');
-          if (!files.length || picker.disabled) return;
-          const accepted = Array.from(files).slice(0, 40 - readers.size);
-          const uploads = accepted.map((file) => [file, addRow({})]);
-          picker.disabled = add.disabled = true;
+          if (!files.length) {
+            if (!running) notice.textContent = 'No local files were received. Drop files from your computer or use Choose gallery photos.';
+            return;
+          }
+          if (!running) uploaded = failed = skipped = 0;
+          const accepted = files.slice(0, 40 - readers.size);
+          skipped += files.length - accepted.length;
+          for (const file of accepted) queue.push({ file, upload: addRow({}) });
+          if (running) return;
+          running = add.disabled = true;
           form.dataset.uploads = Number(form.dataset.uploads || 0) + 1;
           try {
-            for (const [file, upload] of uploads) await upload(file);
-            notice.textContent = uploads.length === files.length
-              ? 'Add alt text and captions, then save the section.'
-              : 'The gallery allows up to 40 photos.';
+            while (queue.length) {
+              const { file, upload } = queue.shift();
+              notice.textContent = `Uploading ${file.name} · ${queue.length} remaining`;
+              if (await upload(file)) uploaded++;
+              else failed++;
+            }
+            const results = [];
+            if (uploaded) results.push(`${uploaded} uploaded. Add alt text and captions, then save the section.`);
+            if (failed) results.push(`${failed} failed. Retry or remove the entries marked below.`);
+            if (skipped) results.push(`${skipped} skipped. The gallery holds up to 40 photos.`);
+            notice.textContent = results.join(' ');
           } finally {
             form.dataset.uploads = Number(form.dataset.uploads) - 1;
-            picker.disabled = add.disabled = false;
-            picker.value = '';
+            running = add.disabled = false;
           }
         }
-        picker.onchange = () => addFiles(picker.files);
-        drop.ondragover = (event) => {
+        picker.onchange = () => {
+          const files = Array.from(picker.files);
+          picker.value = '';
+          addFiles(files);
+        };
+        group.ondragover = (event) => {
+          if (!Array.from(event.dataTransfer.types).includes('Files')) return;
           event.preventDefault();
+          event.dataTransfer.dropEffect = 'copy';
           drop.classList.add('dragging');
         };
-        drop.ondragleave = () => drop.classList.remove('dragging');
-        drop.ondrop = (event) => {
+        group.ondragleave = (event) => {
+          if (!group.contains(event.relatedTarget)) drop.classList.remove('dragging');
+        };
+        group.ondrop = (event) => {
           event.preventDefault();
           drop.classList.remove('dragging');
-          addFiles(event.dataTransfer.files);
+          const transfer = event.dataTransfer;
+          const files = Array.from(transfer.files);
+          if (!files.length) {
+            for (const item of Array.from(transfer.items ?? [])) {
+              if (item.kind === 'file') {
+                const file = item.getAsFile();
+                if (file) files.push(file);
+              }
+            }
+          }
+          addFiles(files);
         };
         drop.append(instructions, picker, notice);
         group.append(drop);
