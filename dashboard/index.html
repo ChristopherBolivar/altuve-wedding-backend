@@ -87,6 +87,25 @@
       </section>
     </section>
   </main>
+  <dialog id="address-dialog" aria-labelledby="address-title">
+    <form id="address-form">
+      <h2 id="address-title">Mailing address</h2>
+      <p id="address-guest"></p>
+      <label>Street address <input name="line1" maxlength="160" autocomplete="off"></label>
+      <label>Apartment, suite, etc. <input name="line2" maxlength="160" autocomplete="off"></label>
+      <div class="address-grid">
+        <label>City <input name="city" maxlength="100" autocomplete="off"></label>
+        <label>State or region <input name="region" maxlength="100" autocomplete="off"></label>
+        <label>ZIP or postal code <input name="postalCode" maxlength="24" autocomplete="off"></label>
+        <label>Country <input name="country" maxlength="100" autocomplete="off"></label>
+      </div>
+      <p id="address-error" role="alert" hidden></p>
+      <div class="actions">
+        <button id="address-cancel" type="button">Cancel</button>
+        <button id="address-save" class="primary" type="submit">Save address</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="delete-dialog" aria-labelledby="delete-title">
     <form id="delete-form">
       <h2 id="delete-title">Delete invitation?</h2>

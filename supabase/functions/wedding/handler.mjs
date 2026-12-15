@@ -205,6 +205,23 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
       }));
       return { status: 201, body: { invitation, code } };
     }
+    const addressPath = /^\/api\/admin\/invitations\/(\d{1,10})\/guests\/(\d{1,10})\/mailing-address$/.exec(path);
+    if (addressPath && addressPath.slice(1).every((id) => Number(id) <= 2147483647) && ['GET', 'PUT'].includes(method)) {
+      const [, invitationId, guestId] = addressPath;
+      let query = db.from('guests');
+      if (method === 'PUT') {
+        const data = await jsonBody(request);
+        const fields = { line1: 160, line2: 160, city: 100, region: 100, postalCode: 24, country: 100 };
+        const mailingAddress = Object.fromEntries(Object.entries(fields).map(([field, limit]) => [
+          field, clean(data[field] ?? '', limit),
+        ]).filter(([, value]) => value));
+        query = query.update({ mailing_address: mailingAddress });
+      }
+      const guest = await unwrap(query.select('mailing_address')
+        .eq('id', Number(guestId)).eq('invitation_id', Number(invitationId)).maybeSingle());
+      if (!guest) throw new ApiError(404, 'Guest not found on this invitation.');
+      return { body: { mailingAddress: guest.mailing_address } };
+    }
     const codePath = /^\/api\/admin\/invitations\/(\d{1,10})\/code$/.exec(path);
     if (codePath && Number(codePath[1]) <= 2147483647 && ['GET', 'POST'].includes(method)) {
       const id = Number(codePath[1]);

@@ -232,12 +232,60 @@ function statusBadge(status, tone) {
   return badge;
 }
 
-function guestResponse(guest, showName) {
+const addressDialog = byId('address-dialog');
+const addressForm = byId('address-form');
+const addressFields = ['line1', 'line2', 'city', 'region', 'postalCode', 'country'];
+let addressPath;
+
+function guestDisplayName(guest) {
+  return guest.plusOne ? (guest.companionName || 'Plus-one') : guest.name;
+}
+
+async function editAddress(invite, guest) {
+  const path = 'invitations/' + invite.id + '/guests/' + guest.id + '/mailing-address';
+  const { mailingAddress } = await api(path);
+  if (addressDialog.open) return;
+  addressPath = path;
+  byId('address-guest').textContent = guestDisplayName(guest);
+  byId('address-error').hidden = true;
+  for (const field of addressFields) addressForm.elements[field].value = mailingAddress[field] || '';
+  addressDialog.showModal();
+}
+
+const addressCancel = byId('address-cancel');
+const addressSave = byId('address-save');
+addressCancel.onclick = () => addressDialog.close();
+addressDialog.addEventListener('cancel', (event) => {
+  if (addressSave.disabled) event.preventDefault();
+});
+addressDialog.addEventListener('close', () => {
+  addressForm.reset();
+});
+addressForm.onsubmit = async (event) => {
+  event.preventDefault();
+  if (addressSave.disabled) return;
+  const error = byId('address-error');
+  error.hidden = true;
+  const data = Object.fromEntries(addressFields.map((field) => [field, addressForm.elements[field].value]));
+  addressSave.disabled = addressCancel.disabled = true;
+  try {
+    await api(addressPath, 'PUT', data);
+    addressDialog.close();
+    byId('feedback').textContent = 'Mailing address saved.';
+  } catch (problem) {
+    error.textContent = problem.message;
+    error.hidden = false;
+  } finally {
+    addressSave.disabled = addressCancel.disabled = false;
+  }
+};
+
+function guestResponse(invite, guest, showName) {
   const row = document.createElement('div');
   row.className = 'guest-response';
   const status = guest.attending === null ? 'Pending' : (guest.attending ? 'Attending' : 'Declined');
   if (showName) {
-    const heading = node('h3', guest.plusOne ? (guest.companionName || 'Plus-one') : guest.name);
+    const heading = node('h3', guestDisplayName(guest));
     row.append(heading);
   }
   const facts = document.createElement('dl');
@@ -252,7 +300,12 @@ function guestResponse(guest, showName) {
     facts.append(fact);
   }
   if (entries.length) row.append(facts);
-  return row.childElementCount ? row : null;
+  const address = node('button', 'Mailing address');
+  address.className = 'address-button';
+  address.setAttribute('aria-label', 'Mailing address for ' + guestDisplayName(guest));
+  address.onclick = () => action(address, () => editAddress(invite, guest));
+  row.append(address);
+  return row;
 }
 
 function invitationDetails(invite) {
@@ -279,8 +332,7 @@ function invitationDetails(invite) {
   const body = document.createElement('div');
   body.className = 'invitation-body';
   for (const guest of invite.guests) {
-    const response = guestResponse(guest, !individual || guest.plusOne);
-    if (response) body.append(response);
+    body.append(guestResponse(invite, guest, !individual || guest.plusOne));
   }
   if (invite.respondedAt) {
     const lastResponse = node('p', 'Last response ');

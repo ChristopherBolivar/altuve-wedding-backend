@@ -81,6 +81,7 @@ Admin requests carry the Supabase access token as a bearer token.
 | PUT | `/api/admin/password` | Set a password using an authenticated invite or recovery session |
 | GET / POST | `/api/admin/invitations` | List invitations or create one with `{guestName, plusOne}` |
 | PATCH | `/api/admin/invitations/{id}` | Rename, archive or restore |
+| GET / PUT | `/api/admin/invitations/{id}/guests/{guestId}/mailing-address` | View or save a guest’s private mailing address |
 | GET / POST | `/api/admin/invitations/{id}/code` | Re-open the permanent invitation code or save an older invitation's matching original code for printing |
 | DELETE | `/api/admin/invitations/{id}` | Permanently delete the invitation and guest responses. Requires its current name and `phrase: "DELETE"`. |
 | GET | `/api/admin/export.csv` | Export invitations and RSVP results |
@@ -128,3 +129,5 @@ database row IDs and archived invitations.
 
 Set `WEDDING_GUEST_ORIGINS` to the guest site's exact HTTPS origin. This origin
 can call the name lookup. The admin dashboard uses `WEDDING_ALLOWED_ORIGINS`.
+
+To save a mailing address, expand an invitation in **Guest list** and choose **Mailing address** for the guest. Address fields are available only to authenticated wedding admins.

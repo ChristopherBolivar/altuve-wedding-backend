@@ -96,3 +96,7 @@ button.danger:hover:not(:disabled) { background: #6c211d; }
 #invite-qr { display: block; width: min(100%, 190px); height: auto; }
 #invite-qr-caption { font-size: .8rem; line-height: 1.4; margin-top: 5px; }
 #download-qr { display: inline-block; }
+.address-button { margin-top: 6px; font-size: .85rem; }
+.address-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+#address-guest { font-weight: 650; overflow-wrap: anywhere; }
+#address-error { color: #812d28; }
