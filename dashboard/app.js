@@ -1035,7 +1035,7 @@ for (const [index, mode] of ['slim', 'extended'].entries()) {
       const invitationIds = filteredInvitations().map(invite => invite.id);
       const response = await request('export.pdf', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode, invitationIds }),
+        body: JSON.stringify({ mode, invitationIds, sort: byId('export-pdf-sort').value }),
       });
       await downloadExport(response, 'wedding-guests-' + mode + '.pdf');
       pdfDialog.close();

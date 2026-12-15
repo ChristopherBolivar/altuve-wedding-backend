@@ -76,7 +76,27 @@ function profileDetails(address, companions, extended) {
   return details;
 }
 
-export async function renderGuestPdf(invitations, addresses, mode, loadPhoto, logger = console) {
+const groupNames = ['Groomsmen', 'Bridesmaids', 'Immediate family', 'Extended family and in-laws', 'Other wedding party', 'Other guests'];
+const immediateFamily = new Set([
+  'spouse', 'partner', 'parent', 'mother', 'father', 'stepparent', 'sibling', 'sister',
+  'brother', 'child', 'daughter', 'son', 'stepchild',
+]);
+const extendedFamily = new Set([
+  'grandparent', 'grandmother', 'grandfather', 'grandchild', 'granddaughter', 'grandson',
+  'aunt', 'uncle', 'cousin', 'niece', 'nephew', 'in-law', 'mother-in-law', 'father-in-law',
+  'sister-in-law', 'brother-in-law', 'daughter-in-law', 'son-in-law',
+]);
+
+function guestCardGroup({ partyRole, relationship }) {
+  if (['best-man', 'groomsman'].includes(partyRole)) return 0;
+  if (['maid-of-honor', 'matron-of-honor', 'bridesmaid'].includes(partyRole)) return 1;
+  if (immediateFamily.has(relationship)) return 2;
+  if (extendedFamily.has(relationship)) return 3;
+  if (partyRole && partyRole !== 'guest') return 4;
+  return 5;
+}
+
+export async function renderGuestPdf(invitations, addresses, mode, loadPhoto, logger = console, sort = 'group') {
   const pdf = await PDFDocument.create();
   const extended = mode === 'extended';
   const title = 'Wedding guest cards';
@@ -85,6 +105,22 @@ export async function renderGuestPdf(invitations, addresses, mode, loadPhoto, lo
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
   const supported = new Set(regular.getCharacterSet());
   const count = invitations.reduce((sum, invitation) => sum + invitation.guests.filter(guest => !guest.plusOne).length, 0);
+  const cards = invitations.flatMap(invitation => {
+    const named = invitation.guests.filter(guest => !guest.plusOne);
+    const companions = invitation.guests.filter(guest => guest.plusOne);
+    return named.map((guest, index) => {
+      const address = addresses.get(guest.id) ?? {};
+      return {
+        invitation, guest, address, group: guestCardGroup(address),
+        displayName: named.length === 1 ? invitation.displayName : '',
+        companions: index === 0 ? companions : [],
+        hasPortrait: index === 0,
+      };
+    });
+  });
+  const byName = new Intl.Collator('en', { sensitivity: 'base' });
+  const groupCards = sort === 'group';
+  cards.sort((left, right) => (groupCards ? left.group - right.group : 0) || byName.compare(left.guest.name, right.guest.name));
   const pages = [];
   let page;
   let cursor;
@@ -202,19 +238,25 @@ export async function renderGuestPdf(invitations, addresses, mode, loadPhoto, lo
 
   addPage();
   if (!count) text('No guests match the selected filters.', margin, cursor - 18, { color: muted });
-  for (let offset = 0; offset < invitations.length; offset += 6) {
-    const batch = invitations.slice(offset, offset + 6);
-    const photos = await Promise.all(batch.map(portraitFor));
-    for (const [position, invitation] of batch.entries()) {
-      const named = invitation.guests.filter(guest => !guest.plusOne);
-      const companions = invitation.guests.filter(guest => guest.plusOne);
-      for (const [index, guest] of named.entries()) {
-        const plusOnes = index === 0 ? companions : [];
-        const profile = profileLayout(guest, named.length === 1 && invitation.displayName, addresses.get(guest.id) ?? {}, plusOnes);
-        const dining = diningLayout(guest, plusOnes);
-        if (cursor - profile.height - dining.reduce((sum, row) => sum + row.height, 0) < 46) addPage();
-        drawCard(profile, dining, index === 0 ? photos[position] : null, guest.name);
+  let currentGroup = -1;
+  for (let offset = 0; offset < cards.length; offset += 6) {
+    const batch = cards.slice(offset, offset + 6);
+    const photos = await Promise.all(batch.map(card => card.hasPortrait ? portraitFor(card.invitation) : null));
+    for (const [position, card] of batch.entries()) {
+      const profile = profileLayout(card.guest, card.displayName, card.address, card.companions);
+      const dining = diningLayout(card.guest, card.companions);
+      const height = profile.height + dining.reduce((sum, row) => sum + row.height, 0);
+      const heading = groupCards && currentGroup !== card.group;
+      if (cursor - height - (heading ? 22 : 0) < 46) {
+        addPage();
+        currentGroup = -1;
       }
+      if (groupCards && currentGroup !== card.group) {
+        text(groupNames[card.group], margin, cursor - 12, { font: bold, size: 12 });
+        cursor -= 22;
+        currentGroup = card.group;
+      }
+      drawCard(profile, dining, photos[position], card.guest.name);
     }
   }
   for (const [index, sheet] of pages.entries()) {

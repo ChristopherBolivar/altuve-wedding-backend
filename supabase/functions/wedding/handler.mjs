@@ -282,8 +282,8 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
       return { raw: csv(invitations, addresses, additional), mime: 'text/csv; charset=utf-8', filename: 'wedding-rsvps.csv' };
     }
     if (method === 'POST' && path === '/api/admin/export.pdf') {
-      const { mode, invitationIds } = await jsonBody(request);
-      if (!['slim', 'extended'].includes(mode) || !Array.isArray(invitationIds) ||
+      const { mode, invitationIds, sort = 'group' } = await jsonBody(request);
+      if (!['slim', 'extended'].includes(mode) || !['group', 'name'].includes(sort) || !Array.isArray(invitationIds) ||
           invitationIds.some(id => !Number.isInteger(id) || id < 1 || id > 2147483647)) {
         throw new ApiError(422, 'Choose a PDF format and select invitations to export.');
       }
@@ -300,7 +300,7 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
             if (error.status === 404) return null;
             throw error;
           }
-        }, logger),
+        }, logger, sort),
         mime: 'application/pdf',
         filename: 'wedding-guests-' + mode + '.pdf',
       };
