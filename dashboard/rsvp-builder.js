@@ -13,6 +13,13 @@
     declined: { summary: 'Decline reason · Finish RSVP', status: 'Declined', title: 'declineConfirmationTitle', message: 'declineConfirmationMessage' },
     tentative: { summary: 'Tentative reason · Finish RSVP', status: 'Tentative', title: 'tentativeConfirmationTitle', message: 'tentativeConfirmationMessage' },
   };
+  const variables = {
+    displayName: { label: 'Display name (or guest name)', sample: 'Uncle Jeff' },
+    guestName: { label: 'Guest name', sample: 'Jeff Alvarez' },
+    coupleNames: { label: 'Couple’s names', sample: 'the couple' },
+    weddingDate: { label: 'Wedding date and time', sample: 'Saturday, June 12 at 4:00 PM' },
+    venueName: { label: 'Venue name', sample: 'the wedding venue' },
+  };
   let state;
   let selection = { kind: 'intro' };
   let previewIndex = 0;
@@ -295,6 +302,31 @@
     outline.append(fieldOrder);
   }
 
+  function variableMenu(input, fieldLabel, withDate) {
+    const menu = document.createElement('details');
+    menu.className = 'builder-variables';
+    const summary = node('summary', 'Insert variable');
+    summary.setAttribute('aria-label', 'Insert variable in ' + fieldLabel);
+    const options = node('div', '');
+    const entries = withDate ? { ...variables, date: { label: 'Date and time with “on”' } } : variables;
+    for (const [key, { label }] of Object.entries(entries)) {
+      options.append(button(label, () => {
+        const token = '{' + key + '}';
+        const { selectionStart, selectionEnd, maxLength } = input;
+        if (maxLength >= 0 && input.value.length - (selectionEnd - selectionStart) + token.length > maxLength) {
+          mark('Shorten the field before inserting this variable.');
+          return;
+        }
+        input.setRangeText(token, selectionStart, selectionEnd, 'end');
+        input.dispatchEvent(new Event('input'));
+        menu.open = false;
+        input.focus();
+      }));
+    }
+    menu.append(summary, options);
+    return menu;
+  }
+
   function settingField(parent, label, value, update, options = {}) {
     const wrapper = node('label', label);
     const input = document.createElement(options.multiline ? 'textarea' : 'input');
@@ -325,7 +357,12 @@
     spanishInput.oninput = () => { translations[key] = spanishInput.value; changed(); };
     spanishLabel.append(spanishInput);
     toggle.append(spanishLabel);
-    pair.append(wrapper, toggle);
+    pair.append(wrapper);
+    if (options.variables) {
+      pair.append(variableMenu(input, label, options.withDate));
+      toggle.append(variableMenu(spanishInput, label + ' in Spanish', options.withDate));
+    }
+    pair.append(toggle);
     parent.append(pair);
   }
 
@@ -403,7 +440,7 @@
         fields.append(node('legend', title));
         for (const key of keys) {
           settingField(fields, copyLabels[key], current().copy[key], value => { current().copy[key] = value; },
-            { max: key.endsWith('Message') ? 250 : 100, multiline: key.endsWith('Message'), spanish: [current().spanish.copy, key] });
+            { max: key.endsWith('Message') ? 250 : 100, multiline: key.endsWith('Message'), variables: key.toLowerCase().includes('confirmation'), spanish: [current().spanish.copy, key] });
         }
         settings.append(fields);
       }
@@ -411,10 +448,9 @@
     }
     if (selection.kind === 'intro') {
       settingField(settings, 'Opening with couple names', current().introduction,
-        value => { current().introduction = value; }, { multiline: true, max: 250, spanish: [current().spanish, 'introduction'] });
+        value => { current().introduction = value; }, { multiline: true, max: 250, variables: true, spanish: [current().spanish, 'introduction'] });
       settingField(settings, 'Opening without couple names', current().introductionFallback,
-        value => { current().introductionFallback = value; }, { multiline: true, max: 250, spanish: [current().spanish, 'introductionFallback'] });
-      settings.append(node('p', 'Use {coupleNames} to insert the names from Wedding content.'));
+        value => { current().introductionFallback = value; }, { multiline: true, max: 250, variables: true, spanish: [current().spanish, 'introductionFallback'] });
       return;
     }
     if (selection.kind === 'path') {
@@ -444,9 +480,9 @@
       fieldType.onchange = () => { add.disabled = !fieldType.value; };
       settings.append(heading, steps, addLabel, add, node('p', 'After the last step, save as ' + outcome.status + '.'));
       settingField(settings, 'Confirmation heading', current().copy[outcome.title],
-        value => { current().copy[outcome.title] = value; }, { max: 100, spanish: [current().spanish.copy, outcome.title] });
+        value => { current().copy[outcome.title] = value; }, { max: 100, variables: true, spanish: [current().spanish.copy, outcome.title] });
       settingField(settings, 'Confirmation message', current().copy[outcome.message],
-        value => { current().copy[outcome.message] = value; }, { max: 250, multiline: true, spanish: [current().spanish.copy, outcome.message] });
+        value => { current().copy[outcome.message] = value; }, { max: 250, multiline: true, variables: true, spanish: [current().spanish.copy, outcome.message] });
       settings.append(button('Preview this path', () => showPreview(branch)));
       return;
     }
@@ -544,12 +580,12 @@
     }
     if (item.type === 'reason' && selection.fromBranch === 'tentative') {
       settingField(settings, 'Tentative question', item.tentativeQuestion,
-        value => { item.tentativeQuestion = value; }, { max: 180, spanish: [item.spanish, 'tentativeQuestion'] });
+        value => { item.tentativeQuestion = value; }, { max: 180, variables: true, spanish: [item.spanish, 'tentativeQuestion'] });
     } else {
       settingField(settings, item.type === 'reason' && selection.fromBranch ? 'Decline question' : 'Question',
-        item.question, value => { item.question = value; }, { max: 180, spanish: [item.spanish, 'question'] });
+        item.question, value => { item.question = value; }, { max: 180, variables: true, withDate: item.type === 'attendance', spanish: [item.spanish, 'question'] });
     }
-    settingField(settings, 'Helper text', item.hint, value => { item.hint = value; }, { max: 250, multiline: true, spanish: [item.spanish, 'hint'] });
+    settingField(settings, 'Helper text', item.hint, value => { item.hint = value; }, { max: 250, multiline: true, variables: true, spanish: [item.spanish, 'hint'] });
     if (item.type === 'attendance') {
       settings.append(node('p', 'Use {date} to insert the date and time, including “on”.'));
       answerRoutes(settings);
@@ -581,10 +617,10 @@
       settings.append(menu);
     }
     if (item.companionQuestion !== undefined) {
-      settingField(settings, 'Plus-one wording', item.companionQuestion, value => { item.companionQuestion = value; }, { max: 180, spanish: [item.spanish, 'companionQuestion'] });
+      settingField(settings, 'Plus-one wording', item.companionQuestion, value => { item.companionQuestion = value; }, { max: 180, variables: true, spanish: [item.spanish, 'companionQuestion'] });
     }
     if (item.tentativeQuestion !== undefined && !selection.fromBranch) {
-      settingField(settings, 'Tentative wording', item.tentativeQuestion, value => { item.tentativeQuestion = value; }, { max: 180, spanish: [item.spanish, 'tentativeQuestion'] });
+      settingField(settings, 'Tentative wording', item.tentativeQuestion, value => { item.tentativeQuestion = value; }, { max: 180, variables: true, spanish: [item.spanish, 'tentativeQuestion'] });
     }
     if (core[item.id]) return;
     if (item.type === 'choice') {
@@ -641,7 +677,7 @@
           if (chosen !== undefined) active.set(item.id, chosen);
           const wording = item.type === 'reason' && branch === 'tentative' ? item.tentativeQuestion :
             companion && item.companionQuestion ? item.companionQuestion : item.question;
-          steps.push({ ...item, key, sectionId: section.id, wording: wording?.replaceAll('{date}', ' on the wedding date'), opening: item.type === 'attendance' && !companion });
+          steps.push({ ...item, key, sectionId: section.id, wording, opening: item.type === 'attendance' && !companion });
         }
       }
     }
@@ -654,15 +690,20 @@
     return previewSteps(branch, false, true).filter(item => !item.opening && item.type !== 'confirmation');
   }
 
+  function sampleText(text) {
+    return text.replace(/\{(displayName|guestName|coupleNames|venueName|weddingDate|date)\}/g,
+      (_, key) => key === 'date' ? ' on ' + variables.weddingDate.sample : variables[key].sample);
+  }
+
   function renderPreview() {
     const steps = previewSteps();
     previewIndex = Math.max(0, Math.min(previewIndex, steps.length - 1));
     const step = steps[previewIndex];
     const preview = byId('builder-preview');
     preview.replaceChildren();
-    if (step.opening) preview.append(node('p', current().introduction.replaceAll('{coupleNames}', 'the couple')));
-    preview.append(node('h3', step.wording || 'Untitled field'));
-    if (step.hint) preview.append(node('p', step.hint));
+    if (step.opening) preview.append(node('p', sampleText(current().introduction)));
+    preview.append(node('h3', sampleText(step.wording || 'Untitled field')));
+    if (step.hint) preview.append(node('p', sampleText(step.hint)));
     const copy = current().copy;
     for (const label of byId('builder-preview-choices').querySelectorAll('[data-preview-branch]')) {
       label.textContent = branchName(label.dataset.previewBranch);

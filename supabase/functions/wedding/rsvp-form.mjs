@@ -16,11 +16,25 @@ export const defaultRsvpCopy = {
 
 export const defaultAttendanceLabels = { attending: 'Yes', declined: 'No', tentative: 'Tentative' };
 
+const englishOpening = {
+  introduction: 'You are formally invited to celebrate the wedding of {coupleNames}.',
+  introductionFallback: 'You are formally invited to celebrate our wedding.',
+};
+const spanishOpening = {
+  introduction: 'Te invitamos cordialmente a celebrar la boda de {coupleNames}.',
+  introductionFallback: 'Te invitamos cordialmente a celebrar nuestra boda.',
+};
+
+function openingCopy(current, defaults, greeting) {
+  return Object.fromEntries(Object.entries(defaults).map(([key, text]) => [
+    key, current[key] && current[key] !== text ? current[key] : greeting + text[0].toLowerCase() + text.slice(1),
+  ]));
+}
+
 export const defaultRsvpForm = {
   copy: defaultRsvpCopy,
   mealOptions: ['Chicken', 'Vegetarian'],
-  introduction: 'You are formally invited to celebrate the wedding of {coupleNames}.',
-  introductionFallback: 'You are formally invited to celebrate our wedding.',
+  ...openingCopy({}, englishOpening, '{displayName}, '),
   sections: [
     { id: 'rsvp', title: 'RSVP', components: [
       { id: 'attendance', type: 'attendance', question: 'Can you attend{date}?', companionQuestion: 'Will you be bringing your plus-one?', optionLabels: defaultAttendanceLabels },
@@ -217,10 +231,10 @@ export function rsvpFormWithDefaults(form) {
     mealOptions,
     supportedLanguages: enabledLanguages,
     spanishEnabled: enabledLanguages.includes('es'),
+    ...openingCopy(form, englishOpening, '{displayName}, '),
     spanish: {
-      introduction: 'Te invitamos cordialmente a celebrar la boda de {coupleNames}.',
-      introductionFallback: 'Te invitamos cordialmente a celebrar nuestra boda.',
       ...form.spanish,
+      ...openingCopy(form.spanish ?? {}, spanishOpening, '{displayName}, '),
       mealOptions: mealOptions.map((meal, index) => form.spanish?.mealOptions?.[index] || spanishMeals.get(meal) || ''),
       copy: { ...spanishCopy, ...form.spanish?.copy },
     },

@@ -236,3 +236,7 @@ button.danger:hover:not(:disabled) { background: #6c211d; }
 .qr-copy button { justify-self: start; }
 #issued #qr-feedback { margin-top: 12px; }
 @media (max-width: 500px) { .invite-accordion .address-grid { grid-template-columns: 1fr; } }
+
+.builder-language-field .builder-variables { border-left: 0; padding: 0; }
+.builder-variables > div { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 0; }
+.builder-variables button { font-size: .8rem; padding: 4px 7px; }
