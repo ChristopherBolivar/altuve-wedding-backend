@@ -127,7 +127,7 @@ export function calendarFile(content, uid) {
 
 export function csv(invites, addresses, additional) {
   const rows = [[
-    'Guest', 'Display name', 'Street address', 'Apartment, suite, or unit', 'City', 'State or region',
+    'Guest', 'Display name', 'Mobile number', 'Street address', 'Apartment, suite, or unit', 'City', 'State or region',
     'Postal code', 'Country', 'Languages spoken', 'Preferred language', 'Relationship', 'Related to',
     'Wedding party role', 'RSVP', 'RSVP reason', 'Meal', 'Dietary notes',
     'Plus-one allowed', 'Plus-one name', 'Plus-one RSVP', 'Plus-one RSVP reason', 'Plus-one meal', 'Plus-one dietary notes',
@@ -158,7 +158,7 @@ export function csv(invites, addresses, additional) {
       }).map(([, answer]) => (answer.guest ? answer.guest + ' - ' : '') + answer.question + ': ' + answer.answer).join('\n');
       rows.push([
         guest.name, named.length === 1 && invite.displayName !== guest.name ? invite.displayName : '',
-        address.line1, address.line2, address.city, address.region, address.postalCode, address.country,
+        address.mobilePhone, address.line1, address.line2, address.city, address.region, address.postalCode, address.country,
         languages.map(language => languageNames[language]).filter(Boolean).join(', '), languageNames[preferred],
         relationship, capitalize(address.relationshipTo), role,
         rsvp(guest), guest.reason, guest.meal, guest.dietary,

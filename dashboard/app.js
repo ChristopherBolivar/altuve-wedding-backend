@@ -271,6 +271,7 @@ function statusBadge(status, tone) {
 }
 
 const addressLabels = {
+  mobilePhone: ['Mobile number (optional)', 40],
   line1: ['Street address', 160],
   line2: ['Apartment, suite, etc.', 160],
   city: ['City', 100],
@@ -453,6 +454,7 @@ function guestDetailsEditor(invite, guest, individual) {
     const label = node('label', title);
     const input = document.createElement('input');
     input.name = key;
+    if (key === 'mobilePhone') input.type = 'tel';
     input.maxLength = limit;
     input.autocomplete = 'off';
     input.placeholder = '—';

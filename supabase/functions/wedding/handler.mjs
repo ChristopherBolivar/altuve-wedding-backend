@@ -10,7 +10,7 @@ const MAX_PROFILE = 4 * 1024 * 1024;
 const MAX_JSON = 512 * 1024;
 const MAX_IMAGE = 8 * 1024 * 1024;
 
-const addressFields = { line1: 160, line2: 160, city: 100, region: 100, postalCode: 24, country: 100 };
+const addressFields = { mobilePhone: 40, line1: 160, line2: 160, city: 100, region: 100, postalCode: 24, country: 100 };
 
 const relationshipOptions = new Set([
   'spouse', 'partner', 'parent', 'mother', 'father', 'stepparent', 'sibling', 'sister', 'brother',
