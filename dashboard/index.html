@@ -114,6 +114,9 @@
         <div class="toolbar">
           <h1>RSVP builder</h1>
           <div class="actions">
+            <button id="builder-form-settings" type="button">Form settings</button>
+            <button id="builder-show-history" type="button">Version history</button>
+            <button id="builder-show-preview" type="button">Preview</button>
             <button id="builder-save" type="button">Save draft</button>
             <button id="builder-publish" type="button" class="primary">Publish</button>
           </div>
@@ -121,44 +124,58 @@
         <p id="builder-status" role="status"></p>
         <button id="builder-reload" type="button" hidden>Discard local edits and reload</button>
         <div class="builder-layout">
-          <section class="card builder-card" aria-labelledby="builder-form-title">
-            <div class="toolbar">
-              <h2 id="builder-form-title">Form sections</h2>
-              <button id="builder-add-section" type="button">Add section</button>
-            </div>
-            <p>Drag fields to reorder them. Use the move buttons with a keyboard.</p>
+          <aside class="card builder-card builder-library" aria-labelledby="builder-library-title">
+            <h2 id="builder-library-title">Add fields</h2>
+            <p>Drag onto the form, or click to add to the selected section.</p>
+            <div id="builder-palette"></div>
+            <button id="builder-add-section" type="button">Add section</button>
+          </aside>
+          <section class="card builder-card builder-canvas" aria-labelledby="builder-form-title">
+            <h2 id="builder-form-title">Form canvas</h2>
+            <p>Select a field to edit it. Drag to reorder, or use the move buttons.</p>
             <div id="builder-outline"></div>
           </section>
-          <aside class="builder-sidebar">
-            <section class="card builder-card">
-              <h2>Field library</h2>
-              <p>Drag a field onto a section or select a section and click to add.</p>
-              <div id="builder-palette" class="actions"></div>
-            </section>
-            <section class="card builder-card">
-              <h2>Settings</h2>
-              <div id="builder-settings"></div>
-            </section>
-            <section class="card builder-card">
-              <h2>Guest preview</h2>
-              <fieldset id="builder-preview-choices" class="builder-preview-choices">
-                <legend>Attendance path</legend>
-                <label><input type="radio" name="builder-branch" value="attending" checked> Yes</label>
-                <label><input type="radio" name="builder-branch" value="declined"> No</label>
-                <label><input type="radio" name="builder-branch" value="tentative"> Tentative</label>
-              </fieldset>
-              <label class="checkbox"><input id="builder-preview-companion" type="checkbox"> Preview with a plus-one</label>
-              <div id="builder-preview"></div>
-              <div class="actions">
-                <button id="builder-preview-back" type="button">Back</button>
-                <button id="builder-preview-next" type="button">Next</button>
-              </div>
-            </section>
+          <aside class="card builder-card builder-inspector" aria-labelledby="builder-settings-title">
+            <h2 id="builder-settings-title">Field settings</h2>
+            <nav id="builder-inspector-tabs" class="builder-inspector-tabs" aria-label="Field settings">
+              <button type="button" data-inspector="text" aria-pressed="true">Text &amp; choices</button>
+              <button type="button" data-inspector="logic" aria-pressed="false">Logic</button>
+              <button type="button" data-inspector="buttons" aria-pressed="false">Buttons</button>
+            </nav>
+            <div id="builder-settings"></div>
           </aside>
         </div>
       </section>
     </section>
   </main>
+  <dialog id="builder-preview-dialog" class="builder-dialog" aria-labelledby="builder-preview-title">
+    <div class="toolbar">
+      <h2 id="builder-preview-title">Guest preview</h2>
+      <button id="builder-close-preview" type="button" autofocus>Close</button>
+    </div>
+    <fieldset id="builder-preview-choices" class="builder-preview-choices">
+      <legend>Attendance path</legend>
+      <label><input type="radio" name="builder-branch" value="attending" checked><span data-preview-branch="attending">Yes</span></label>
+      <label><input type="radio" name="builder-branch" value="declined"><span data-preview-branch="declined">No</span></label>
+      <label><input type="radio" name="builder-branch" value="tentative"><span data-preview-branch="tentative">Tentative</span></label>
+    </fieldset>
+    <label class="checkbox"><input id="builder-preview-companion" type="checkbox"> Preview with a plus-one</label>
+    <div class="builder-phone">
+      <div id="builder-preview"></div>
+      <div class="actions">
+        <button id="builder-preview-back" type="button">Back</button>
+        <button id="builder-preview-next" type="button">Continue</button>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="builder-history-dialog" class="builder-dialog" aria-labelledby="builder-history-title">
+    <div class="toolbar">
+      <h2 id="builder-history-title">Published versions</h2>
+      <button id="builder-close-history" type="button" autofocus>Close</button>
+    </div>
+    <p>Load a version as a draft, then publish it when it’s ready.</p>
+    <div id="builder-history"></div>
+  </dialog>
   <dialog id="delete-dialog" aria-labelledby="delete-title">
     <form id="delete-form">
       <h2 id="delete-title">Delete invitation?</h2>

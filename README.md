@@ -150,10 +150,9 @@ between RSVP and Wishes and selfie. Drag fields into a section or use the move
 buttons to reorder them. Attendance starts the RSVP section, and the wishes
 and selfie steps always finish the form.
 
-Add short text, long text, or radio fields, and choose which attendance paths
-show them. Fields in the RSVP section are asked per invited guest. Fields in
+Use **Add fields**, the **Form canvas**, and **Field settings** to add short text, long text, radio, or checkbox fields. Change attendance option labels without changing their RSVP status. Use **Logic** to show a field for an attendance path or an earlier radio or checkbox answer in the same section. Fields in the RSVP section are asked per invited guest. Fields in
 custom sections appear once per invitation. Use the preview to check the paths,
-then save a private draft or publish it to guest links. Guests are asked to reload
+then save a private draft or publish it to guest links. **Form settings** edits shared labels and confirmation copy, **Buttons** edits a single step, and **Version history** loads published versions back into the editor for review. Guests are asked to reload
 if the published form changes before they submit. Admins can see additional
 answers when they expand an invitation.
 

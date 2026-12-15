@@ -1,7 +1,7 @@
 'use strict';
 
 (() => {
-  const types = { shortText: 'Short text', longText: 'Long text', choice: 'Radio choices' };
+  const types = { shortText: 'Short text', longText: 'Long text', choice: 'Radio choices', checkbox: 'Checkbox' };
   const core = {
     attendance: 'Attendance', companion: 'Plus-one name', meal: 'Meal choice',
     dietary: 'Dietary notes', reason: 'Reason', wish: 'Wishes', selfie: 'Selfie',
@@ -11,6 +11,8 @@
   let state;
   let selection = { kind: 'intro' };
   let previewIndex = 0;
+  const previewValues = new Map();
+  let inspector = 'text';
   let dragging;
   let saving = false;
 
@@ -26,6 +28,15 @@
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const current = () => state.working;
   const sectionById = id => current().sections.find(section => section.id === id);
+  const attendanceLabels = () => current().sections[0].components[0].optionLabels;
+  const branchName = branch => attendanceLabels()?.[branch] || branches[branch];
+  const copyLabels = {
+    continueButton: 'Continue button', backButton: 'Back button', submitButton: 'Submit button',
+    editButton: 'Edit response button', confirmationTitle: 'Confirmation heading',
+    confirmationMessage: 'Confirmation message', takePhotoButton: 'Take photo button',
+    choosePhotoButton: 'Choose photo button', skipOption: 'Skip option', noMealOption: 'No meal preference option',
+    choiceRequired: 'Missing choice message', textRequired: 'Missing text message', photoRequired: 'Missing photo message',
+  };
 
   function selectedSection() {
     return sectionById(selection.section) ?? current().sections[0];
@@ -52,6 +63,7 @@
 
   function choose(next) {
     selection = next;
+    inspector = 'text';
     renderOutline();
     renderSettings();
   }
@@ -83,9 +95,11 @@
       id: crypto.randomUUID(), type, question: type === 'choice' ? 'Choose an option' : 'New question',
       hint: '', branch: 'all', required: false,
       ...(type === 'choice' ? { options: ['Option 1', 'Option 2'] } : {}),
+      ...(type === 'checkbox' ? { checkboxLabel: 'Yes' } : {}),
     };
     section.components.splice(targetIndex(section, index), 0, item);
     selection = { kind: 'field', section: section.id, field: item.id };
+    inspector = 'text';
     changed(true);
     byId('builder-settings').querySelector('input')?.focus();
   }
@@ -190,7 +204,7 @@
         const chooseField = button(item.question || 'Untitled field', () => choose({ kind: 'field', section: section.id, field: item.id }));
         chooseField.className = 'builder-select';
         chooseField.setAttribute('aria-pressed', String(selection.field === item.id));
-        const label = core[item.id] ?? (types[item.type] + ' · ' + branches[item.branch]);
+        const label = core[item.id] ?? (types[item.type] + ' · ' + branchName(item.branch));
         chooseField.append(node('small', label));
         row.append(chooseField);
         if (!locked.has(item.id)) {
@@ -229,6 +243,34 @@
   function renderSettings() {
     const settings = byId('builder-settings');
     settings.replaceChildren();
+    const labels = byId('builder-inspector-tabs');
+    labels.hidden = selection.kind !== 'field';
+    for (const tab of labels.querySelectorAll('button')) {
+      tab.setAttribute('aria-pressed', String(tab.dataset.inspector === inspector));
+    }
+    byId('builder-settings-title').textContent = {
+      intro: 'Invitation opening', section: 'Section settings', field: 'Field settings', copy: 'Form settings',
+    }[selection.kind];
+    if (selection.kind === 'copy') {
+      const groups = {
+        'Navigation buttons': ['continueButton', 'backButton', 'submitButton', 'editButton'],
+        'Photo buttons': ['takePhotoButton', 'choosePhotoButton'],
+        'Option labels': ['skipOption', 'noMealOption'],
+        'Confirmation screen': ['confirmationTitle', 'confirmationMessage'],
+        'Validation messages': ['choiceRequired', 'textRequired', 'photoRequired'],
+      };
+      for (const [title, keys] of Object.entries(groups)) {
+        const fields = node('fieldset', '');
+        fields.className = 'builder-setting-group';
+        fields.append(node('legend', title));
+        for (const key of keys) {
+          settingField(fields, copyLabels[key], current().copy[key], value => { current().copy[key] = value; },
+            { max: key === 'confirmationMessage' ? 250 : 100, multiline: key === 'confirmationMessage' });
+        }
+        settings.append(fields);
+      }
+      return;
+    }
     if (selection.kind === 'intro') {
       settingField(settings, 'Opening with couple names', current().introduction,
         value => { current().introduction = value; }, { multiline: true, max: 250 });
@@ -251,9 +293,94 @@
       return;
     }
     const item = section.components.find(component => component.id === selection.field);
+    if (inspector === 'buttons') {
+      settingField(settings, 'Continue button override', item.continueLabel,
+        value => { item.continueLabel = value; }, { max: 50 });
+      settingField(settings, 'Back button override', item.backLabel,
+        value => { item.backLabel = value; }, { max: 50 });
+      settings.append(node('p', 'Leave blank to use the wording in Form settings.'));
+      return;
+    }
+    if (inspector === 'logic') {
+      if (core[item.id]) {
+        if (item.type === 'attendance') {
+          settings.append(node('p', 'Each choice saves its RSVP status. Set a custom follow-up field to that path using its Logic tab.'));
+          const paths = node('dl', '');
+          for (const status of ['attending', 'declined', 'tentative']) {
+            paths.append(node('dt', branchName(status)), node('dd', 'Records ' + branches[status]));
+          }
+          settings.append(paths);
+        } else {
+          const notes = {
+            companion: 'Shown when a plus-one is attending.', meal: 'Shown to attending guests when meals are configured.',
+            dietary: 'Optional for attending guests.', reason: 'Required for tentative guests and named guests who decline.',
+            wish: 'Required before submitting and includes the public-display acknowledgement.', selfie: 'Required before submitting.',
+          };
+          settings.append(node('p', notes[item.type]));
+        }
+        return;
+      }
+      const branchLabel = node('label', 'Show this field for');
+      const branch = document.createElement('select');
+      branch.setAttribute('aria-label', 'Show this field for');
+      for (const value of Object.keys(branches)) branch.append(new Option(branchName(value), value));
+      branch.value = item.branch;
+      branch.onchange = () => { item.branch = branch.value; changed(); };
+      branchLabel.append(branch);
+      const requiredLabel = node('label', '');
+      requiredLabel.className = 'checkbox';
+      const required = document.createElement('input');
+      required.type = 'checkbox';
+      required.checked = item.required;
+      required.onchange = () => { item.required = required.checked; changed(); };
+      requiredLabel.append(required, document.createTextNode('Required'));
+      settings.append(branchLabel, requiredLabel);
+
+      const eligible = section.components.slice(0, section.components.indexOf(item))
+        .filter(field => ['choice', 'checkbox'].includes(field.type));
+      const conditionLabel = node('label', 'Show only when');
+      const conditionField = document.createElement('select');
+      conditionField.setAttribute('aria-label', 'Show only when');
+      conditionField.append(new Option('No additional condition', ''));
+      for (const candidate of eligible) conditionField.append(new Option(candidate.question, candidate.id));
+      if (item.condition && !eligible.some(field => field.id === item.condition.field)) {
+        conditionField.append(new Option('Earlier field missing', item.condition.field));
+      }
+      conditionField.value = item.condition?.field ?? '';
+      conditionField.onchange = () => {
+        const source = eligible.find(field => field.id === conditionField.value);
+        if (!source) delete item.condition;
+        else item.condition = { field: source.id, value: source.type === 'checkbox' ? 'checked' : (source.options[0] || '') };
+        changed(true);
+      };
+      conditionLabel.append(conditionField);
+      settings.append(conditionLabel);
+      const source = eligible.find(field => field.id === item.condition?.field);
+      if (source) {
+        const valueLabel = node('label', 'Answer is');
+        const value = document.createElement('select');
+        value.setAttribute('aria-label', 'Answer is');
+        if (source.type === 'checkbox') value.append(new Option(source.checkboxLabel, 'checked'));
+        else for (const option of source.options) value.append(new Option(option, option));
+        if (!Array.from(value.options).some(choice => choice.value === item.condition.value)) {
+          value.append(new Option('Pick a current choice', item.condition.value));
+        }
+        value.value = item.condition.value;
+        value.onchange = () => { item.condition.value = value.value; changed(); };
+        valueLabel.append(value);
+        settings.append(valueLabel);
+      }
+      settings.append(node('p', 'Radio and checkbox answers earlier in this section can show or hide this field.'));
+      return;
+    }
     settingField(settings, 'Question', item.question, value => { item.question = value; }, { max: 180 });
     settingField(settings, 'Helper text', item.hint, value => { item.hint = value; }, { max: 250, multiline: true });
-    if (item.type === 'attendance') settings.append(node('p', 'Use {date} to insert the date and time, including “on”.'));
+    if (item.type === 'attendance') {
+      settings.append(node('p', 'Use {date} to insert the date and time, including “on”.'));
+      for (const [key, label] of Object.entries({ attending: 'Attending choice', declined: 'Declining choice', tentative: 'Tentative choice' })) {
+        settingField(settings, label, item.optionLabels[key], value => { item.optionLabels[key] = value; }, { max: 80 });
+      }
+    }
     if (item.companionQuestion !== undefined) {
       settingField(settings, 'Plus-one wording', item.companionQuestion, value => { item.companionQuestion = value; }, { max: 180 });
     }
@@ -261,24 +388,28 @@
       settingField(settings, 'Tentative wording', item.tentativeQuestion, value => { item.tentativeQuestion = value; }, { max: 180 });
     }
     if (core[item.id]) return;
-
-    const branchLabel = node('label', 'Show this field for');
-    const branch = document.createElement('select');
-    for (const [value, text] of Object.entries(branches)) branch.append(new Option(text, value));
-    branch.value = item.branch;
-    branch.onchange = () => { item.branch = branch.value; changed(); };
-    branchLabel.append(branch);
-    const requiredLabel = node('label', '');
-    requiredLabel.className = 'checkbox';
-    const required = document.createElement('input');
-    required.type = 'checkbox';
-    required.checked = item.required;
-    required.onchange = () => { item.required = required.checked; changed(); };
-    requiredLabel.append(required, document.createTextNode('Required'));
-    settings.append(branchLabel, requiredLabel);
     if (item.type === 'choice') {
-      settingField(settings, 'Choices, one per line', item.options.join('\n'),
-        value => { item.options = value.split('\n').map(option => option.trim()).filter(Boolean); }, { multiline: true, max: 660 });
+      item.options.forEach((option, index) => {
+        const row = node('div', '');
+        row.className = 'builder-choice-row';
+        settingField(row, 'Choice ' + (index + 1), option, value => {
+          const old = item.options[index];
+          item.options[index] = value;
+          for (const field of section.components) {
+            if (field.condition?.field === item.id && field.condition.value === old && value.trim()) {
+              field.condition.value = value.trim();
+            }
+          }
+        }, { max: 80 });
+        const remove = button('Remove', () => { item.options.splice(index, 1); changed(true); }, item.options.length < 3);
+        remove.setAttribute('aria-label', 'Remove choice ' + (index + 1));
+        row.append(remove);
+        settings.append(row);
+      });
+      settings.append(button('Add choice', () => { item.options.push(''); changed(true); }, item.options.length >= 8));
+    }
+    if (item.type === 'checkbox') {
+      settingField(settings, 'Checkbox label', item.checkboxLabel, value => { item.checkboxLabel = value; }, { max: 100 });
     }
     settings.append(button('Remove field', () => {
       section.components.splice(section.components.indexOf(item), 1);
@@ -294,17 +425,23 @@
     for (const section of current().sections) {
       const subjects = section.id === 'rsvp' && withCompanion ? [false, true] : [false];
       for (const companion of subjects) {
+        const active = new Map();
         for (const item of section.components) {
           if (item.type === 'companion' && (!companion || branch !== 'attending')) continue;
           if (['meal', 'dietary'].includes(item.type) && branch !== 'attending') continue;
           if (item.type === 'reason' && (branch === 'attending' || (branch === 'declined' && companion))) continue;
           if (item.branch && !['all', branch].includes(item.branch)) continue;
+          if (item.condition && active.get(item.condition.field) !== item.condition.value) continue;
+          const key = item.id + ':' + companion;
+          const chosen = previewValues.get(key);
+          if (chosen !== undefined) active.set(item.id, chosen);
           const wording = item.type === 'reason' && branch === 'tentative' ? item.tentativeQuestion :
             companion && item.companionQuestion ? item.companionQuestion : item.question;
-          steps.push({ ...item, wording: wording?.replaceAll('{date}', ' on the wedding date'), opening: item.type === 'attendance' && !companion });
+          steps.push({ ...item, key, wording: wording?.replaceAll('{date}', ' on the wedding date'), opening: item.type === 'attendance' && !companion });
         }
       }
     }
+    steps.push({ type: 'confirmation', wording: current().copy.confirmationTitle, hint: current().copy.confirmationMessage });
     return steps;
   }
 
@@ -317,30 +454,54 @@
     if (step.opening) preview.append(node('p', current().introduction.replaceAll('{coupleNames}', 'the couple')));
     preview.append(node('h3', step.wording || 'Untitled field'));
     if (step.hint) preview.append(node('p', step.hint));
-    const options = step.type === 'attendance' ? ['Yes', 'No', 'Tentative'] :
-      step.type === 'choice' ? step.options : step.type === 'meal' ? ['Sample meal', 'No preference'] : [];
+    const copy = current().copy;
+    for (const label of byId('builder-preview-choices').querySelectorAll('[data-preview-branch]')) {
+      label.textContent = branchName(label.dataset.previewBranch);
+    }
+    const options = step.type === 'attendance' ? ['attending', 'declined', 'tentative'].map(key => [key, branchName(key)]) :
+      step.type === 'choice' ? step.options.map(value => [value, value]) :
+      step.type === 'meal' ? [['sample', 'Sample meal'], ['', copy.noMealOption]] :
+      step.type === 'checkbox' ? [['checked', step.checkboxLabel]] : [];
     if (options.length) {
       const list = node('div', '');
       list.className = 'builder-preview-options';
-      for (const option of options) {
-        const label = node('label', option);
-        const radio = document.createElement('input');
-        radio.type = 'radio';
-        radio.name = 'builder-sample-option';
-        label.prepend(radio);
+      for (const [value, text] of options) {
+        const label = node('label', text);
+        const input = document.createElement('input');
+        input.type = step.type === 'checkbox' ? 'checkbox' : 'radio';
+        input.name = 'builder-sample-option';
+        const selected = step.type === 'attendance'
+          ? byId('builder-preview-choices').querySelector(':checked').value : previewValues.get(step.key);
+        input.checked = selected === value;
+        input.onchange = () => {
+          if (step.type === 'attendance') {
+            byId('builder-preview-choices').querySelector(`input[value="${value}"]`).checked = true;
+          } else {
+            previewValues.set(step.key, input.checked ? value : '');
+          }
+        };
+        label.prepend(input);
         list.append(label);
       }
       preview.append(list);
     } else if (step.type === 'selfie') {
-      preview.append(button('Take a selfie', () => {}, true), button('Choose a photo', () => {}, true));
+      preview.append(button(copy.takePhotoButton, () => {}, true), button(copy.choosePhotoButton, () => {}, true));
+    } else if (step.type === 'confirmation') {
+      preview.append(button(copy.editButton, () => {}, true));
     } else {
       const input = document.createElement(['reason', 'dietary', 'wish', 'longText'].includes(step.type) ? 'textarea' : 'input');
       input.setAttribute('aria-label', 'Sample answer');
+      input.value = previewValues.get(step.key) || '';
+      input.oninput = () => previewValues.set(step.key, input.value);
       preview.append(input);
       if (step.type === 'wish') preview.append(node('p', 'The guest acknowledges public display before continuing.'));
     }
+    const last = previewIndex === steps.length - 1;
+    byId('builder-preview-back').textContent = step.backLabel || copy.backButton;
+    byId('builder-preview-next').textContent = step.continueLabel || (step.type === 'selfie' ? copy.submitButton : copy.continueButton);
+    byId('builder-preview-next').hidden = last;
     byId('builder-preview-back').disabled = previewIndex === 0;
-    byId('builder-preview-next').disabled = previewIndex === steps.length - 1;
+    byId('builder-preview-next').disabled = last;
   }
 
   async function load() {
@@ -380,12 +541,47 @@
     showPanel('builder');
   });
   byId('builder-add-section').onclick = addSection;
+  byId('builder-form-settings').onclick = () => choose({ kind: 'copy' });
+  for (const tab of byId('builder-inspector-tabs').querySelectorAll('button')) {
+    tab.onclick = () => { inspector = tab.dataset.inspector; renderSettings(); };
+  }
+  byId('builder-show-preview').onclick = () => {
+    previewIndex = 0;
+    previewValues.clear();
+    renderPreview();
+    byId('builder-preview-dialog').showModal();
+  };
+  byId('builder-close-preview').onclick = () => byId('builder-preview-dialog').close();
+  byId('builder-close-history').onclick = () => byId('builder-history-dialog').close();
+  byId('builder-show-history').onclick = event => action(event.currentTarget, async () => {
+    const { versions } = await api('rsvp-form/history');
+    const history = byId('builder-history');
+    history.replaceChildren();
+    for (const version of versions) {
+      const row = node('div', '');
+      row.className = 'builder-version';
+      const date = new Date(version.published_at).toLocaleString();
+      const label = 'Version ' + version.version + (version.version === state.publishedRevision ? ' · Live' : '') + ' · ' + date;
+      const restore = button('Use as draft', () => action(restore, async () => {
+        const { form } = await api('rsvp-form/history/' + version.version);
+        state.working = clone(form);
+        previewIndex = 0;
+        choose({ kind: 'intro' });
+        changed(true);
+        byId('builder-history-dialog').close();
+        mark('Version ' + version.version + ' loaded. Save the draft or publish when ready.');
+      }));
+      row.append(node('span', label), restore);
+      history.append(row);
+    }
+    byId('builder-history-dialog').showModal();
+  });
   byId('builder-save').onclick = () => save(false);
   byId('builder-publish').onclick = () => save(true);
   byId('builder-reload').onclick = event => action(event.currentTarget, load);
   byId('builder-preview-back').onclick = () => { previewIndex--; renderPreview(); };
   byId('builder-preview-next').onclick = () => { previewIndex++; renderPreview(); };
-  const resetPreview = () => { previewIndex = 0; renderPreview(); };
+  const resetPreview = () => { previewIndex = 0; previewValues.clear(); renderPreview(); };
   byId('builder-preview-choices').onchange = resetPreview;
   byId('builder-preview-companion').onchange = resetPreview;
   for (const [type, label] of Object.entries(types)) {

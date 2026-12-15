@@ -1,6 +1,6 @@
 import { sections } from './sections.mjs';
 import { codeHash } from './codes.mjs';
-import { defaultRsvpForm, validateRsvpForm, validateFormAnswers } from './rsvp-form.mjs';
+import { rsvpFormWithDefaults, validateRsvpForm, validateFormAnswers } from './rsvp-form.mjs';
 import { allContent, ApiError, calendarFile, calendarLinks, clean, csv, imagePath, imageTypes, validateFields } from './domain.mjs';
 
 const ROOT = '/functions/v1/wedding';
@@ -296,11 +296,23 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
       if (!updated) throw new ApiError(409, 'This invitation changed or was deleted. Refresh and try again.');
       return { body: { code, invitation: { id, name: invite.name } } };
     }
+    if (method === 'GET' && path === '/api/admin/rsvp-form/history') {
+      const versions = await unwrap(db.from('wedding_rsvp_form_versions')
+        .select('version,published_at').order('version', { ascending: false }).limit(30));
+      return { body: { versions } };
+    }
+    const historyPath = /^\/api\/admin\/rsvp-form\/history\/(\d{1,10})$/.exec(path);
+    if (method === 'GET' && historyPath && Number(historyPath[1]) <= 2147483647) {
+      const record = await unwrap(db.from('wedding_rsvp_form_versions').select('form')
+        .eq('version', Number(historyPath[1])).maybeSingle());
+      if (!record) throw new ApiError(404, 'Published version not found.');
+      return { body: { form: rsvpFormWithDefaults(record.form) } };
+    }
     if (path === '/api/admin/rsvp-form' && ['GET', 'PUT'].includes(method)) {
       if (method === 'GET') {
         const current = await unwrap(db.from('wedding_rsvp_form').select('draft,published,revision,published_revision').single());
         return { body: {
-          draft: current.draft ?? defaultRsvpForm, published: current.published ?? defaultRsvpForm,
+          draft: rsvpFormWithDefaults(current.draft), published: rsvpFormWithDefaults(current.published),
           revision: current.revision, publishedRevision: current.published_revision,
         } };
       }
@@ -309,13 +321,11 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
         throw new ApiError(422, 'Send the current form revision and publish setting.');
       }
       const draft = validateRsvpForm(form);
-      const values = { draft, revision: revision + 1 };
-      if (publish) Object.assign(values, { published: draft, published_revision: revision + 1 });
-      const updated = await unwrap(db.from('wedding_rsvp_form').update(values).eq('id', true).eq('revision', revision)
-        .select('draft,published,revision,published_revision').maybeSingle());
-      if (!updated) throw new ApiError(409, 'Another admin saved this form. Reload the builder to see their version.');
+      const updated = await unwrap(db.rpc('wedding_save_rsvp_form', {
+        p_revision: revision, p_draft: draft, p_publish: publish,
+      }));
       return { body: {
-        draft: updated.draft, published: updated.published ?? defaultRsvpForm,
+        draft: updated.draft, published: rsvpFormWithDefaults(updated.published),
         revision: updated.revision, publishedRevision: updated.published_revision,
       } };
     }
@@ -412,7 +422,7 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
     }
     if (path === '/api/rsvp/form' && method === 'GET') {
       const row = await unwrap(db.from('wedding_rsvp_form').select('published,published_revision').single());
-      return { body: { form: row.published ?? defaultRsvpForm, version: row.published_revision } };
+      return { body: { form: rsvpFormWithDefaults(row.published), version: row.published_revision } };
     }
     if (path === '/api/rsvp' && ['GET', 'PUT'].includes(method)) {
       if (!token) throw new ApiError(401, 'An invitation code is required.');
@@ -421,7 +431,7 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
       if (method === 'GET') {
         const result = await unwrap(db.rpc('wedding_rsvp', { p_hash: hash, p_answers: null }));
         const row = await unwrap(db.from('invitations').select('rsvp_form_answers').eq('id', result.invitation.id).single());
-        const formAnswers = Object.fromEntries(Object.entries(row.rsvp_form_answers).map(([key, value]) => [key, value.answer]));
+        const formAnswers = Object.fromEntries(Object.entries(row.rsvp_form_answers).map(([key, value]) => [key, value.value ?? value.answer]));
         return { body: { ...result, formAnswers } };
       }
       const data = await jsonBody(request);
@@ -432,7 +442,7 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
       ]);
       const version = data.formVersion ?? settings.published_revision;
       if (version !== settings.published_revision) throw new ApiError(409, 'The RSVP form has changed. Refresh your invitation before submitting.');
-      const formAnswers = validateFormAnswers(settings.published ?? defaultRsvpForm, data.guests, current.invitation.guests, data.formAnswers ?? {});
+      const formAnswers = validateFormAnswers(rsvpFormWithDefaults(settings.published), data.guests, current.invitation.guests, data.formAnswers ?? {});
       return { body: await unwrap(db.rpc('wedding_rsvp_with_form', {
         p_hash: hash, p_answers: data.guests, p_version: version, p_form_answers: formAnswers,
       })) };

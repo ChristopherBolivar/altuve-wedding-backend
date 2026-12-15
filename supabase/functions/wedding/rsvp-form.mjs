@@ -1,11 +1,24 @@
 import { ApiError, clean } from './domain.mjs';
 
+export const defaultRsvpCopy = {
+  continueButton: 'Continue', backButton: 'Back', submitButton: 'Submit RSVP', editButton: 'Edit my response',
+  confirmationTitle: 'Thank you for your response.',
+  confirmationMessage: 'Your RSVP, wishes, and photo have been saved.',
+  takePhotoButton: 'Take a selfie', choosePhotoButton: 'Choose a photo',
+  skipOption: 'Skip', noMealOption: 'No preference',
+  choiceRequired: 'Choose a response to continue.', textRequired: 'Enter an answer to continue.',
+  photoRequired: 'Add your selfie to submit the RSVP.',
+};
+
+export const defaultAttendanceLabels = { attending: 'Yes', declined: 'No', tentative: 'Tentative' };
+
 export const defaultRsvpForm = {
+  copy: defaultRsvpCopy,
   introduction: 'You are formally invited to celebrate the wedding of {coupleNames}.',
   introductionFallback: 'You are formally invited to celebrate our wedding.',
   sections: [
     { id: 'rsvp', title: 'RSVP', components: [
-      { id: 'attendance', type: 'attendance', question: 'Can you attend{date}?', companionQuestion: 'Will you be bringing your plus-one?' },
+      { id: 'attendance', type: 'attendance', question: 'Can you attend{date}?', companionQuestion: 'Will you be bringing your plus-one?', optionLabels: defaultAttendanceLabels },
       { id: 'companion', type: 'companion', question: 'What is your plus-one’s name?' },
       { id: 'meal', type: 'meal', question: 'What would you like for dinner?', companionQuestion: 'What would your plus-one like for dinner?' },
       { id: 'dietary', type: 'dietary', question: 'Do you have any dietary restrictions?', companionQuestion: 'Does your plus-one have any dietary restrictions?', hint: 'Optional. Include any food allergies we should know about.' },
@@ -18,7 +31,7 @@ export const defaultRsvpForm = {
   ],
 };
 
-const customTypes = ['shortText', 'longText', 'choice'];
+const customTypes = ['shortText', 'longText', 'choice', 'checkbox'];
 const branches = ['all', 'attending', 'declined', 'tentative'];
 const reference = new Map(defaultRsvpForm.sections.flatMap(section =>
   section.components.map(component => [component.id, { section: section.id, component }])));
@@ -49,20 +62,36 @@ export function validateRsvpForm(form) {
       const core = reference.get(id);
       const question = clean(item.question, 180, true);
       const hint = clean(item.hint ?? '', 250);
+      const buttons = {
+        continueLabel: clean(item.continueLabel ?? '', 50),
+        backLabel: clean(item.backLabel ?? '', 50),
+      };
       if (core) {
         if (core.section !== section.id || item.type !== core.component.type) {
           throw new ApiError(422, 'Built-in fields must stay in their original section.');
         }
-        const result = { id, type: item.type, question, hint };
+        const result = { id, type: item.type, question, hint, ...buttons };
         for (const key of ['companionQuestion', 'tentativeQuestion']) {
           if (core.component[key]) result[key] = clean(item[key] ?? core.component[key], 180, true);
+        }
+        if (item.type === 'attendance') {
+          result.optionLabels = Object.fromEntries(Object.entries(defaultAttendanceLabels).map(
+            ([key, fallback]) => [key, clean(item.optionLabels?.[key] ?? fallback, 80, true)],
+          ));
+          if (new Set(Object.values(result.optionLabels)).size !== 3) {
+            throw new ApiError(422, 'The attendance choices must have distinct labels.');
+          }
         }
         return result;
       }
       if (!customTypes.includes(item.type) || !branches.includes(item.branch) || typeof item.required !== 'boolean') {
         throw new ApiError(422, 'Choose a valid field type, branch, and requirement setting.');
       }
-      const result = { id, type: item.type, question, hint, branch: item.branch, required: item.required };
+      const result = { id, type: item.type, question, hint, branch: item.branch, required: item.required, ...buttons };
+      if (item.type === 'checkbox') result.checkboxLabel = clean(item.checkboxLabel ?? 'Yes', 100, true);
+      if (item.condition != null) {
+        result.condition = { field: clean(item.condition.field, 60, true), value: clean(item.condition.value, 80, true) };
+      }
       if (item.type === 'choice') {
         if (!Array.isArray(item.options) || item.options.length < 2 || item.options.length > 8) {
           throw new ApiError(422, 'Radio fields need two to eight choices.');
@@ -72,6 +101,13 @@ export function validateRsvpForm(form) {
       }
       return result;
     });
+    for (const [index, item] of components.entries()) {
+      if (!item.condition) continue;
+      const source = components.slice(0, index).find(candidate => candidate.id === item.condition.field);
+      const valid = source?.type === 'choice' ? source.options.includes(item.condition.value) :
+        source?.type === 'checkbox' && item.condition.value === 'checked';
+      if (!valid) throw new ApiError(422, `Choose an earlier radio or checkbox answer for the logic on “${item.question}”.`);
+    }
     return { id, title: clean(section.title, 80, true), components };
   });
   if (componentIds.size > 30 || sections[0].id !== 'rsvp' || sections.at(-1).id !== 'closing' ||
@@ -80,9 +116,25 @@ export function validateRsvpForm(form) {
     throw new ApiError(422, 'Keep RSVP first and finish with wishes and selfie. The form can contain up to 30 fields.');
   }
   return {
+    copy: Object.fromEntries(Object.entries(defaultRsvpCopy).map(([key, fallback]) =>
+      [key, clean(form.copy?.[key] ?? fallback, key === 'confirmationMessage' ? 250 : 100, true)])),
     introduction: clean(form.introduction, 250, true),
     introductionFallback: clean(form.introductionFallback, 250, true),
     sections,
+  };
+}
+
+export function rsvpFormWithDefaults(form) {
+  if (!form) return defaultRsvpForm;
+  return {
+    ...form,
+    copy: { ...defaultRsvpCopy, ...form.copy },
+    sections: form.sections.map(section => ({
+      ...section,
+      components: section.components.map(item => item.type === 'attendance'
+        ? { ...item, optionLabels: { ...defaultAttendanceLabels, ...item.optionLabels } }
+        : item),
+    })),
   };
 }
 
@@ -102,12 +154,15 @@ export function validateFormAnswers(form, guests, roster, raw) {
       for (const item of section.components) {
         if (!customTypes.includes(item.type) ||
           (item.branch !== 'all' && item.branch !== responseStatus(guest))) continue;
-        const key = section.id === 'rsvp' ? item.id + ':' + guest.id : item.id;
+        const answerKey = (id) => section.id === 'rsvp' ? id + ':' + guest.id : id;
+        const key = answerKey(item.id);
+        if (item.condition && results[answerKey(item.condition.field)]?.value !== item.condition.value) continue;
         const answer = clean(Object.hasOwn(raw, key) ? raw[key] : '', item.type === 'longText' ? 1000 : 160);
-        if ((item.required && !answer) || (answer && item.type === 'choice' && !item.options.includes(answer))) {
+        if ((item.required && !answer) || (answer && item.type === 'choice' && !item.options.includes(answer)) ||
+          (answer && item.type === 'checkbox' && answer !== 'checked')) {
           throw new ApiError(422, `Answer “${item.question}” before submitting.`);
         }
-        if (answer) results[key] = { question: item.question, answer, guest: section.id === 'rsvp' ? known.get(guest.id).name : '' };
+        if (answer) results[key] = { question: item.question, answer: item.type === 'checkbox' ? item.checkboxLabel : answer, value: answer, guest: section.id === 'rsvp' ? known.get(guest.id).name : '' };
       }
     }
   }
