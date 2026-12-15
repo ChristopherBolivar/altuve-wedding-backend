@@ -142,3 +142,21 @@ The dashboard displays the wish when an admin expands the invitation.
 - `GET / PUT / DELETE /api/invites/profile-photo` reads, replaces or removes the
   invitation’s JPEG, PNG, GIF or WebP profile photo, up to 4 MiB.
 - `GET /api/admin/invitations/{id}/wish` reads the message for an authenticated admin.
+
+## RSVP builder and invitation details
+
+Open **RSVP builder** to edit the existing conversation. Drag custom sections
+between RSVP and Wishes and selfie. Drag fields into a section or use the move
+buttons to reorder them. Attendance starts the RSVP section, and the wishes
+and selfie steps always finish the form.
+
+Add short text, long text, or radio fields, and choose which attendance paths
+show them. Fields in the RSVP section are asked per invited guest. Fields in
+custom sections appear once per invitation. Use the preview to check the paths,
+then save a private draft or publish it to guest links. Guests are asked to reload
+if the published form changes before they submit. Admins can see additional
+answers when they expand an invitation.
+
+**New invitation** also records an optional private relationship and wedding
+party role. Select Bride, Groom, or Both for an entered relationship. Both fields
+support an Other write-in.

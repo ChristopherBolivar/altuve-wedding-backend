@@ -60,6 +60,7 @@ function signedIn(value) {
     byId('create-form').reset();
     byId('content-editor').replaceChildren();
     showPanel(false);
+    window.resetRsvpBuilder?.();
   }
 }
 
@@ -251,6 +252,81 @@ const addressLabels = {
 };
 const addressFields = Object.keys(addressLabels);
 
+const relationshipGroups = {
+  'Immediate family': {
+    spouse: 'Spouse', partner: 'Partner', parent: 'Parent', mother: 'Mother', father: 'Father',
+    stepparent: 'Stepparent', sibling: 'Sibling', sister: 'Sister', brother: 'Brother', child: 'Child',
+    daughter: 'Daughter', son: 'Son', stepchild: 'Stepchild',
+  },
+  'Extended family': {
+    grandparent: 'Grandparent', grandmother: 'Grandmother', grandfather: 'Grandfather',
+    grandchild: 'Grandchild', granddaughter: 'Granddaughter', grandson: 'Grandson',
+    aunt: 'Aunt', uncle: 'Uncle', cousin: 'Cousin', niece: 'Niece', nephew: 'Nephew',
+  },
+  'In-laws': {
+    'in-law': 'In-law', 'mother-in-law': 'Mother-in-law', 'father-in-law': 'Father-in-law',
+    'sister-in-law': 'Sister-in-law', 'brother-in-law': 'Brother-in-law',
+    'daughter-in-law': 'Daughter-in-law', 'son-in-law': 'Son-in-law',
+  },
+  Other: { friend: 'Friend', other: 'Other (write in)' },
+};
+const relationshipPeople = { bride: 'Bride', groom: 'Groom', both: 'Both' };
+const relationshipFields = ['relationship', 'relationshipTo', 'relationshipOther', 'partyRole', 'partyRoleOther'];
+const partyRoles = {
+  'maid-of-honor': 'Maid of honor', 'matron-of-honor': 'Matron of honor', 'best-man': 'Best man',
+  bridesmaid: 'Bridesmaid', groomsman: 'Groomsman', 'flower-girl': 'Flower girl',
+  'ring-bearer': 'Ring bearer', usher: 'Usher', officiant: 'Officiant', other: 'Other (write in)',
+};
+
+function relationshipField(labelText, name, control) {
+  const label = node('label', labelText);
+  control.name = name;
+  label.append(control);
+  return label;
+}
+
+const relationship = document.createElement('select');
+relationship.setAttribute('aria-label', 'Relationship to the couple');
+relationship.append(new Option('Choose relationship', ''));
+for (const [group, options] of Object.entries(relationshipGroups)) {
+  const list = document.createElement('optgroup');
+  list.label = group;
+  for (const [value, label] of Object.entries(options)) list.append(new Option(label, value));
+  relationship.append(list);
+}
+const relationshipTo = document.createElement('select');
+relationshipTo.setAttribute('aria-label', 'Related to');
+relationshipTo.append(new Option('Choose person', ''));
+for (const [value, label] of Object.entries(relationshipPeople)) relationshipTo.append(new Option(label, value));
+const relationshipOther = document.createElement('input');
+relationshipOther.maxLength = 100;
+const relatedToField = relationshipField('Related to', 'relationshipTo', relationshipTo);
+const otherRelationshipField = relationshipField('Specify relationship', 'relationshipOther', relationshipOther);
+const partyRole = document.createElement('select');
+partyRole.setAttribute('aria-label', 'Wedding party role');
+partyRole.append(new Option('Choose role', ''));
+for (const [value, label] of Object.entries(partyRoles)) partyRole.append(new Option(label, value));
+const partyRoleOther = document.createElement('input');
+partyRoleOther.maxLength = 100;
+const otherPartyRoleField = relationshipField('Specify wedding party role', 'partyRoleOther', partyRoleOther);
+byId('invite-relationship').append(
+  relationshipField('Relationship to the couple (optional)', 'relationship', relationship),
+  relatedToField, otherRelationshipField,
+  relationshipField('Wedding party role (optional)', 'partyRole', partyRole), otherPartyRoleField,
+);
+
+function syncRelationship() {
+  relatedToField.hidden = relationshipTo.disabled = !relationship.value;
+  relationshipTo.required = Boolean(relationship.value);
+  otherRelationshipField.hidden = relationshipOther.disabled = relationship.value !== 'other';
+  relationshipOther.required = relationship.value === 'other';
+  otherPartyRoleField.hidden = partyRoleOther.disabled = partyRole.value !== 'other';
+  partyRoleOther.required = partyRole.value === 'other';
+}
+relationship.onchange = partyRole.onchange = syncRelationship;
+byId('create-form').addEventListener('reset', () => queueMicrotask(syncRelationship));
+syncRelationship();
+
 function guestDisplayName(guest) {
   return guest.plusOne ? (guest.companionName || 'Plus-one') : guest.name;
 }
@@ -281,6 +357,9 @@ function guestDetailsEditor(invite, guest, individual) {
     grid.append(label);
     inputs[key] = input;
   }
+  const relationSummary = node('p', '');
+  relationSummary.className = 'form-status';
+  relationSummary.hidden = true;
   const status = node('p', '');
   status.className = 'form-status';
   status.setAttribute('role', 'status');
@@ -295,7 +374,7 @@ function guestDetailsEditor(invite, guest, individual) {
   actions.className = 'actions';
   actions.append(edit, save, cancel);
   fields.append(grid);
-  form.append(fields, actions, status);
+  form.append(fields, relationSummary, actions, status);
 
   let saved = { name: guest.name, displayName: invite.displayName };
   let loaded = false;
@@ -317,6 +396,15 @@ function guestDetailsEditor(invite, guest, individual) {
     try {
       const { mailingAddress } = await api(path + '/mailing-address');
       saved = { ...saved, ...mailingAddress };
+      const annotations = [];
+      if (saved.relationship) {
+        const option = Object.assign({}, ...Object.values(relationshipGroups))[saved.relationship];
+        const relative = saved.relationship === 'other' ? saved.relationshipOther : option;
+        annotations.push('Relationship: ' + relative + ' · ' + relationshipPeople[saved.relationshipTo]);
+      }
+      if (saved.partyRole) annotations.push('Wedding party: ' + (saved.partyRole === 'other' ? saved.partyRoleOther : partyRoles[saved.partyRole]));
+      relationSummary.textContent = annotations.join(' | ');
+      relationSummary.hidden = annotations.length === 0;
       fill();
       loaded = true;
       status.textContent = '';
@@ -338,7 +426,10 @@ function guestDetailsEditor(invite, guest, individual) {
   form.onsubmit = async (event) => {
     event.preventDefault();
     if (fields.disabled || save.disabled) return;
-    const mailingAddress = Object.fromEntries(addressFields.map((key) => [key, inputs[key].value.trim()]));
+    const mailingAddress = Object.fromEntries([
+      ...addressFields.map((key) => [key, inputs[key].value.trim()]),
+      ...relationshipFields.filter(key => saved[key]).map(key => [key, saved[key]]),
+    ]);
     const name = inputs.name.value.trim();
     const displayName = inputs.displayName?.value.trim();
     if (!name) {
@@ -426,6 +517,12 @@ function invitationDetails(invite) {
   const message = node('p', '');
   wish.append(node('h3', 'Wish for the couple'), message);
   body.append(wish);
+  const customAnswers = document.createElement('details');
+  customAnswers.className = 'guest-form-answers';
+  customAnswers.hidden = true;
+  const answerList = document.createElement('dl');
+  customAnswers.append(node('summary', 'Additional RSVP answers'), answerList);
+  body.append(customAnswers);
   let loadingWish = false;
   let loadedWish = false;
   details.addEventListener('toggle', async () => {
@@ -437,6 +534,13 @@ function invitationDetails(invite) {
       const result = await api('invitations/' + invite.id + '/wish');
       message.textContent = result.message;
       wish.hidden = !result.message;
+      const extra = result.formAnswers ?? [];
+      answerList.replaceChildren(...extra.map(({ question, answer, guest }) => {
+        const pair = document.createElement('div');
+        pair.append(node('dt', guest ? question + ' · ' + guest : question), node('dd', answer));
+        return pair;
+      }));
+      customAnswers.hidden = !extra.length;
       loadedWish = true;
     } catch (error) {
       message.textContent = error.message;
@@ -604,7 +708,7 @@ byId('create-form').onsubmit = (event) => {
   const form = event.currentTarget;
   action(event.submitter, async () => {
     const fields = new FormData(form);
-    const mailingAddress = Object.fromEntries(addressFields.map((field) => [field, fields.get(field)]));
+    const mailingAddress = Object.fromEntries([...addressFields, ...relationshipFields].map((field) => [field, fields.get(field)]));
     const data = await api('invitations', 'POST', {
       guestName: fields.get('guestName'), displayName: fields.get('displayName'), plusOne: fields.has('plusOne'), mailingAddress,
     });
@@ -691,11 +795,13 @@ byId('export').onclick = (event) => action(event.currentTarget, async () => {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 
-function showPanel(content) {
-  byId('guest-panel').hidden = content;
-  byId('content-panel').hidden = !content;
-  byId('show-guests').setAttribute('aria-pressed', String(!content));
-  byId('show-content').setAttribute('aria-pressed', String(content));
+function showPanel(view) {
+  const panels = { guests: 'guest-panel', content: 'content-panel', builder: 'builder-panel' };
+  const target = view === true ? 'content' : view === false ? 'guests' : view;
+  for (const [key, panel] of Object.entries(panels)) {
+    byId(panel).hidden = key !== target;
+    byId('show-' + key).setAttribute('aria-pressed', String(key === target));
+  }
 }
 
 function fieldLabel(key) {

@@ -1,5 +1,6 @@
 import { sections } from './sections.mjs';
 import { codeHash } from './codes.mjs';
+import { defaultRsvpForm, validateRsvpForm, validateFormAnswers } from './rsvp-form.mjs';
 import { allContent, ApiError, calendarFile, calendarLinks, clean, csv, imagePath, imageTypes, validateFields } from './domain.mjs';
 
 const ROOT = '/functions/v1/wedding';
@@ -11,11 +12,39 @@ const MAX_IMAGE = 8 * 1024 * 1024;
 
 const addressFields = { line1: 160, line2: 160, city: 100, region: 100, postalCode: 24, country: 100 };
 
+const relationshipOptions = new Set([
+  'spouse', 'partner', 'parent', 'mother', 'father', 'stepparent', 'sibling', 'sister', 'brother',
+  'child', 'daughter', 'son', 'stepchild', 'grandparent', 'grandmother', 'grandfather',
+  'grandchild', 'granddaughter', 'grandson', 'aunt', 'uncle', 'cousin', 'niece', 'nephew',
+  'in-law', 'mother-in-law', 'father-in-law', 'sister-in-law', 'brother-in-law',
+  'daughter-in-law', 'son-in-law', 'friend', 'other',
+]);
+
+const partyRoles = new Set([
+  'maid-of-honor', 'matron-of-honor', 'best-man', 'bridesmaid', 'groomsman',
+  'flower-girl', 'ring-bearer', 'usher', 'officiant', 'other',
+]);
+
 function mailingAddress(data) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new ApiError(422, 'Enter a mailing address object.');
-  return Object.fromEntries(Object.entries(addressFields).map(([field, limit]) => [
+  const address = Object.fromEntries(Object.entries(addressFields).map(([field, limit]) => [
     field, clean(data[field] ?? '', limit),
   ]).filter(([, value]) => value));
+  const relationship = clean(data.relationship ?? '', 40);
+  if (relationship) {
+    if (!relationshipOptions.has(relationship)) throw new ApiError(422, 'Choose a valid relationship.');
+    const relationshipTo = clean(data.relationshipTo ?? '', 10);
+    if (!['bride', 'groom', 'both'].includes(relationshipTo)) throw new ApiError(422, 'Choose Bride, Groom, or Both.');
+    Object.assign(address, { relationship, relationshipTo });
+    if (relationship === 'other') address.relationshipOther = clean(data.relationshipOther ?? '', 100, true);
+  }
+  const partyRole = clean(data.partyRole ?? '', 40);
+  if (partyRole) {
+    if (!partyRoles.has(partyRole)) throw new ApiError(422, 'Choose a valid wedding party role.');
+    address.partyRole = partyRole;
+    if (partyRole === 'other') address.partyRoleOther = clean(data.partyRoleOther ?? '', 100, true);
+  }
+  return address;
 }
 
 async function readBytes(request, limit) {
@@ -267,11 +296,34 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
       if (!updated) throw new ApiError(409, 'This invitation changed or was deleted. Refresh and try again.');
       return { body: { code, invitation: { id, name: invite.name } } };
     }
+    if (path === '/api/admin/rsvp-form' && ['GET', 'PUT'].includes(method)) {
+      if (method === 'GET') {
+        const current = await unwrap(db.from('wedding_rsvp_form').select('draft,published,revision,published_revision').single());
+        return { body: {
+          draft: current.draft ?? defaultRsvpForm, published: current.published ?? defaultRsvpForm,
+          revision: current.revision, publishedRevision: current.published_revision,
+        } };
+      }
+      const { form, revision, publish } = await jsonBody(request);
+      if (!Number.isInteger(revision) || revision < 0 || typeof publish !== 'boolean') {
+        throw new ApiError(422, 'Send the current form revision and publish setting.');
+      }
+      const draft = validateRsvpForm(form);
+      const values = { draft, revision: revision + 1 };
+      if (publish) Object.assign(values, { published: draft, published_revision: revision + 1 });
+      const updated = await unwrap(db.from('wedding_rsvp_form').update(values).eq('id', true).eq('revision', revision)
+        .select('draft,published,revision,published_revision').maybeSingle());
+      if (!updated) throw new ApiError(409, 'Another admin saved this form. Reload the builder to see their version.');
+      return { body: {
+        draft: updated.draft, published: updated.published ?? defaultRsvpForm,
+        revision: updated.revision, publishedRevision: updated.published_revision,
+      } };
+    }
     const wishPath = /^\/api\/admin\/invitations\/(\d{1,10})\/wish$/.exec(path);
     if (wishPath && method === 'GET' && Number(wishPath[1]) <= 2147483647) {
-      const invite = await unwrap(db.from('invitations').select('guest_wish').eq('id', Number(wishPath[1])).maybeSingle());
+      const invite = await unwrap(db.from('invitations').select('guest_wish,rsvp_form_answers').eq('id', Number(wishPath[1])).maybeSingle());
       if (!invite) throw new ApiError(404, 'Invitation not found.');
-      return { body: { message: invite.guest_wish } };
+      return { body: { message: invite.guest_wish, formAnswers: Object.values(invite.rsvp_form_answers) } };
     }
     const invitePath = /^\/api\/admin\/invitations\/(\d{1,10})$/.exec(path);
     if (invitePath && Number(invitePath[1]) <= 2147483647 && method === 'DELETE') {
@@ -358,12 +410,32 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
       await unwrap(bucket.upload(key, bytes, { contentType: mime, cacheControl: '0', upsert: true }));
       return { body: { uploaded: true } };
     }
+    if (path === '/api/rsvp/form' && method === 'GET') {
+      const row = await unwrap(db.from('wedding_rsvp_form').select('published,published_revision').single());
+      return { body: { form: row.published ?? defaultRsvpForm, version: row.published_revision } };
+    }
     if (path === '/api/rsvp' && ['GET', 'PUT'].includes(method)) {
       if (!token) throw new ApiError(401, 'An invitation code is required.');
       if (!/^[A-Za-z0-9_-]{24,100}$/.test(token)) throw new ApiError(404, 'Invitation code is invalid or inactive.');
-      const data = method === 'PUT' ? await jsonBody(request) : null;
-      if (data && !Array.isArray(data.guests)) throw new ApiError(422, 'Provide one response for each invited guest.');
-      return { body: await unwrap(db.rpc('wedding_rsvp', { p_hash: await codeHash(token), p_answers: data?.guests ?? null })) };
+      const hash = await codeHash(token);
+      if (method === 'GET') {
+        const result = await unwrap(db.rpc('wedding_rsvp', { p_hash: hash, p_answers: null }));
+        const row = await unwrap(db.from('invitations').select('rsvp_form_answers').eq('id', result.invitation.id).single());
+        const formAnswers = Object.fromEntries(Object.entries(row.rsvp_form_answers).map(([key, value]) => [key, value.answer]));
+        return { body: { ...result, formAnswers } };
+      }
+      const data = await jsonBody(request);
+      if (!Array.isArray(data.guests)) throw new ApiError(422, 'Provide one response for each invited guest.');
+      const [settings, current] = await Promise.all([
+        unwrap(db.from('wedding_rsvp_form').select('published,published_revision').single()),
+        unwrap(db.rpc('wedding_rsvp', { p_hash: hash, p_answers: null })),
+      ]);
+      const version = data.formVersion ?? settings.published_revision;
+      if (version !== settings.published_revision) throw new ApiError(409, 'The RSVP form has changed. Refresh your invitation before submitting.');
+      const formAnswers = validateFormAnswers(settings.published ?? defaultRsvpForm, data.guests, current.invitation.guests, data.formAnswers ?? {});
+      return { body: await unwrap(db.rpc('wedding_rsvp_with_form', {
+        p_hash: hash, p_answers: data.guests, p_version: version, p_form_answers: formAnswers,
+      })) };
     }
     if (method === 'GET' && ['/api/wedding', '/api/wedding/calendar.ics'].includes(path)) {
       const [publicContent, settings] = await Promise.all([
@@ -392,6 +464,7 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
       '/api/invites/wishes': ['GET', 'PUT'],
       '/api/invites/profile-photo': ['GET', 'PUT', 'DELETE'],
       '/api/rsvp': ['GET', 'PUT'],
+      '/api/rsvp/form': ['GET'],
     };
     const method = request.method === 'OPTIONS' ? request.headers.get('Access-Control-Request-Method') : request.method;
     const guestAccess = guestMethods[path]?.includes(method);
