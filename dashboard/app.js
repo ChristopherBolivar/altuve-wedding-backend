@@ -331,6 +331,43 @@ function guestDisplayName(guest) {
   return guest.plusOne ? (guest.companionName || 'Plus-one') : guest.name;
 }
 
+function languageFields(parent) {
+  const preferred = document.createElement('select');
+  preferred.setAttribute('aria-label', 'Preferred language');
+  preferred.append(new Option('Use guest’s browser', ''), new Option('English', 'en'), new Option('Spanish', 'es'));
+  const languages = document.createElement('fieldset');
+  languages.className = 'invite-language-options';
+  languages.append(node('legend', 'Languages spoken'));
+  const choices = {};
+  for (const [value, text] of [['en', 'English'], ['es', 'Spanish']]) {
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.name = 'languagesSpoken';
+    input.value = value;
+    const label = node('label', text);
+    label.className = 'checkbox';
+    label.prepend(input);
+    choices[value] = input;
+    languages.append(label);
+  }
+  parent.append(relationshipField('Preferred language', 'preferredLanguage', preferred), languages);
+  return {
+    fill(data) {
+      preferred.value = data.preferredLanguage ?? '';
+      for (const [value, input] of Object.entries(choices)) input.checked = data.languagesSpoken?.includes(value) ?? false;
+    },
+  };
+}
+
+function readLanguageFields(formData) {
+  return {
+    preferredLanguage: formData.get('preferredLanguage') ?? '',
+    languagesSpoken: formData.getAll('languagesSpoken'),
+  };
+}
+
+languageFields(byId('invite-languages'));
+
 function guestDetailsEditor(invite, guest, individual) {
   const form = document.createElement('form');
   form.className = 'guest-details-form';
@@ -357,6 +394,7 @@ function guestDetailsEditor(invite, guest, individual) {
     grid.append(label);
     inputs[key] = input;
   }
+  const language = languageFields(grid);
   const relationSummary = node('p', '');
   relationSummary.className = 'form-status';
   relationSummary.hidden = true;
@@ -381,6 +419,7 @@ function guestDetailsEditor(invite, guest, individual) {
   const path = 'invitations/' + invite.id + '/guests/' + guest.id;
   function fill() {
     for (const [key, input] of Object.entries(inputs)) input.value = saved[key] || '';
+    language.fill(saved);
   }
   function editing(enabled) {
     fields.disabled = !enabled;
@@ -430,6 +469,7 @@ function guestDetailsEditor(invite, guest, individual) {
       ...addressFields.map((key) => [key, inputs[key].value.trim()]),
       ...relationshipFields.filter(key => saved[key]).map(key => [key, saved[key]]),
     ]);
+    Object.assign(mailingAddress, readLanguageFields(new FormData(form)));
     const name = inputs.name.value.trim();
     const displayName = inputs.displayName?.value.trim();
     if (!name) {
@@ -709,6 +749,7 @@ byId('create-form').onsubmit = (event) => {
   action(event.submitter, async () => {
     const fields = new FormData(form);
     const mailingAddress = Object.fromEntries([...addressFields, ...relationshipFields].map((field) => [field, fields.get(field)]));
+    Object.assign(mailingAddress, readLanguageFields(fields));
     const data = await api('invitations', 'POST', {
       guestName: fields.get('guestName'), displayName: fields.get('displayName'), plusOne: fields.has('plusOne'), mailingAddress,
     });

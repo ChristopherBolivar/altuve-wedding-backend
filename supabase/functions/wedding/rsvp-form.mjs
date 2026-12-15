@@ -36,6 +36,54 @@ export const defaultRsvpForm = {
   ],
 };
 
+const spanishCopy = {
+  continueButton: 'Continuar', backButton: 'Atrás', submitButton: 'Enviar confirmación',
+  editButton: 'Editar mi respuesta', confirmationTitle: 'Gracias por tu respuesta.',
+  confirmationMessage: 'Guardamos tu confirmación, tu mensaje y tu foto.',
+  declineConfirmationTitle: 'Gracias por avisarnos.',
+  declineConfirmationMessage: 'Guardamos tu respuesta. Puedes actualizarla desde esta invitación si cambian tus planes.',
+  tentativeConfirmationTitle: 'Guardamos tu respuesta provisional.',
+  tentativeConfirmationMessage: 'Abre esta invitación de nuevo cuando puedas confirmar.',
+  takePhotoButton: 'Tomar una selfie', choosePhotoButton: 'Elegir una foto',
+  skipOption: 'Omitir', noMealOption: 'Sin preferencia',
+  choiceRequired: 'Selecciona una respuesta para continuar.', textRequired: 'Escribe una respuesta para continuar.',
+  photoRequired: 'Agrega tu selfie para enviar tu confirmación.',
+};
+const spanishFields = {
+  attendance: { question: '¿Podrás acompañarnos{date}?', companionQuestion: '¿Vendrás con acompañante?',
+    optionLabels: { attending: 'Sí', declined: 'No', tentative: 'Aún no lo sé' } },
+  companion: { question: '¿Cómo se llama tu acompañante?' },
+  meal: { question: '¿Qué te gustaría cenar?', companionQuestion: '¿Qué le gustaría cenar a tu acompañante?' },
+  dietary: { question: '¿Tienes alguna restricción alimentaria?', companionQuestion: '¿Tu acompañante tiene alguna restricción alimentaria?',
+    hint: 'Opcional. Cuéntanos si tienes alguna alergia alimentaria.' },
+  reason: { question: 'Te vamos a extrañar. ¿Nos cuentas por qué no podrás venir?',
+    tentativeQuestion: '¿Qué te impide confirmar por ahora?', hint: 'Con una nota breve basta.' },
+  wish: { question: '¿Qué les deseas a los novios?' },
+  selfie: { question: 'Una última cosa. ¿Puedes compartir una selfie?',
+    hint: 'Toma una selfie o elige una foto de tu teléfono. Aparecerá en tu invitación privada.' },
+};
+const spanishMeals = new Map([['Chicken', 'Pollo'], ['Vegetarian', 'Vegetariano']]);
+
+function translationFields(source, limits) {
+  return Object.fromEntries(Object.entries(limits).flatMap(([key, limit]) =>
+    Object.hasOwn(source ?? {}, key) ? [[key, clean(source[key], limit)]] : []));
+}
+
+function fieldSpanish(item) {
+  const source = item.spanish;
+  const result = translationFields(source, {
+    question: 180, hint: 250, continueLabel: 50, backLabel: 50,
+    companionQuestion: 180, tentativeQuestion: 180, checkboxLabel: 100,
+  });
+  if (item.type === 'attendance') {
+    result.optionLabels = translationFields(source?.optionLabels, { attending: 80, declined: 80, tentative: 80 });
+  }
+  if (item.type === 'choice' && Array.isArray(item.options) && Array.isArray(source?.options)) {
+    result.options = item.options.map((_, index) => clean(source.options[index] ?? '', 80));
+  }
+  return result;
+}
+
 const customTypes = ['shortText', 'longText', 'choice', 'checkbox'];
 const branches = ['all', 'attending', 'declined', 'tentative'];
 const reference = new Map(defaultRsvpForm.sections.flatMap(section =>
@@ -75,7 +123,7 @@ export function validateRsvpForm(form) {
         if (core.section !== section.id || item.type !== core.component.type) {
           throw new ApiError(422, 'Built-in fields must stay in their original section.');
         }
-        const result = { id, type: item.type, question, hint, ...buttons };
+        const result = { id, type: item.type, question, hint, spanish: fieldSpanish(item), ...buttons };
         for (const key of ['companionQuestion', 'tentativeQuestion']) {
           if (core.component[key]) result[key] = clean(item[key] ?? core.component[key], 180, true);
         }
@@ -92,7 +140,7 @@ export function validateRsvpForm(form) {
       if (!customTypes.includes(item.type) || !branches.includes(item.branch) || typeof item.required !== 'boolean') {
         throw new ApiError(422, 'Choose a valid field type, branch, and requirement setting.');
       }
-      const result = { id, type: item.type, question, hint, branch: item.branch, required: item.required, ...buttons };
+      const result = { id, type: item.type, question, hint, branch: item.branch, required: item.required, spanish: fieldSpanish(item), ...buttons };
       if (item.type === 'checkbox') result.checkboxLabel = clean(item.checkboxLabel ?? 'Yes', 100, true);
       if (item.condition != null) {
         result.condition = { field: clean(item.condition.field, 60, true), value: clean(item.condition.value, 80, true) };
@@ -130,6 +178,13 @@ export function validateRsvpForm(form) {
   }
   return {
     mealOptions,
+    spanishEnabled: form.spanishEnabled !== false,
+    spanish: {
+      ...translationFields(form.spanish, { introduction: 250, introductionFallback: 250 }),
+      copy: translationFields(form.spanish?.copy, Object.fromEntries(Object.keys(defaultRsvpCopy)
+        .map(key => [key, key.endsWith('Message') ? 250 : 100]))),
+      mealOptions: mealOptions.map((_, index) => clean(form.spanish?.mealOptions?.[index] ?? '', 100)),
+    },
     copy: Object.fromEntries(Object.entries(defaultRsvpCopy).map(([key, fallback]) =>
       [key, clean(form.copy?.[key] ?? fallback, key.endsWith('Message') ? 250 : 100, true)])),
     introduction: clean(form.introduction, 250, true),
@@ -139,16 +194,32 @@ export function validateRsvpForm(form) {
 }
 
 export function rsvpFormWithDefaults(form) {
-  if (!form) return defaultRsvpForm;
+  form ??= defaultRsvpForm;
+  const mealOptions = form.mealOptions ?? defaultRsvpForm.mealOptions;
   return {
     ...form,
-    mealOptions: form.mealOptions ?? defaultRsvpForm.mealOptions,
+    mealOptions,
+    spanishEnabled: form.spanishEnabled !== false,
+    spanish: {
+      introduction: 'Te invitamos cordialmente a celebrar la boda de {coupleNames}.',
+      introductionFallback: 'Te invitamos cordialmente a celebrar nuestra boda.',
+      ...form.spanish,
+      mealOptions: mealOptions.map((meal, index) => form.spanish?.mealOptions?.[index] || spanishMeals.get(meal) || ''),
+      copy: { ...spanishCopy, ...form.spanish?.copy },
+    },
     copy: { ...defaultRsvpCopy, ...form.copy },
     sections: form.sections.map(section => ({
       ...section,
-      components: section.components.map(item => item.type === 'attendance'
-        ? { ...item, optionLabels: { ...defaultAttendanceLabels, ...item.optionLabels } }
-        : item),
+      components: section.components.map(item => {
+        const defaults = spanishFields[item.id];
+        const spanish = { ...defaults, ...item.spanish };
+        if (item.type === 'attendance') {
+          return { ...item, optionLabels: { ...defaultAttendanceLabels, ...item.optionLabels },
+            spanish: { ...spanish, optionLabels: { ...defaults.optionLabels, ...item.spanish?.optionLabels } } };
+        }
+        if (item.type === 'choice') spanish.options = item.options.map((_, index) => spanish.options?.[index] ?? '');
+        return { ...item, spanish };
+      }),
     })),
   };
 }

@@ -44,6 +44,16 @@ function mailingAddress(data) {
     address.partyRole = partyRole;
     if (partyRole === 'other') address.partyRoleOther = clean(data.partyRoleOther ?? '', 100, true);
   }
+  const preferredLanguage = clean(data.preferredLanguage ?? '', 2);
+  if (preferredLanguage && !['en', 'es'].includes(preferredLanguage)) {
+    throw new ApiError(422, 'Choose English or Spanish as the preferred language.');
+  }
+  if (preferredLanguage) address.preferredLanguage = preferredLanguage;
+  const languagesSpoken = data.languagesSpoken ?? [];
+  if (!Array.isArray(languagesSpoken) || languagesSpoken.some(language => !['en', 'es'].includes(language))) {
+    throw new ApiError(422, 'Choose English or Spanish for languages spoken.');
+  }
+  if (languagesSpoken.length) address.languagesSpoken = [...new Set(languagesSpoken)];
   return address;
 }
 
@@ -325,7 +335,7 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
         p_revision: revision, p_draft: draft, p_publish: publish,
       }));
       return { body: {
-        draft: updated.draft, published: rsvpFormWithDefaults(updated.published),
+        draft: rsvpFormWithDefaults(updated.draft), published: rsvpFormWithDefaults(updated.published),
         revision: updated.revision, publishedRevision: updated.published_revision,
       } };
     }
@@ -431,8 +441,12 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
       if (method === 'GET') {
         const result = await unwrap(db.rpc('wedding_rsvp', { p_hash: hash, p_answers: null }));
         const row = await unwrap(db.from('invitations').select('rsvp_form_answers').eq('id', result.invitation.id).single());
+        const primary = result.invitation.guests.find(guest => !guest.plusOne);
+        const profile = primary && await unwrap(db.from('guests').select('mailing_address')
+          .eq('id', primary.id).eq('invitation_id', result.invitation.id).maybeSingle());
+        const preferredLanguage = profile?.mailing_address?.preferredLanguage ?? null;
         const formAnswers = Object.fromEntries(Object.entries(row.rsvp_form_answers).map(([key, value]) => [key, value.value ?? value.answer]));
-        return { body: { ...result, formAnswers } };
+        return { body: { ...result, preferredLanguage, formAnswers } };
       }
       const data = await jsonBody(request);
       if (!Array.isArray(data.guests)) throw new ApiError(422, 'Provide one response for each invited guest.');

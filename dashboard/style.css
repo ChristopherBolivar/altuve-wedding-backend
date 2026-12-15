@@ -205,3 +205,10 @@ button.danger:hover:not(:disabled) { background: #6c211d; }
   #builder-panel[data-builder-pane=settings] :is(.builder-canvas, .builder-library) { display: none; }
   .builder-mobile-nav button, .builder-branch, .builder-path-steps button { min-height: 44px; }
 }
+
+.builder-language-field { display: grid; gap: 4px; min-width: 0; }
+.builder-language-field details { padding-left: 8px; border-left: 2px solid #d4d9d1; }
+.builder-language-field summary { width: fit-content; cursor: pointer; color: #45574a; font-size: .85rem; }
+.builder-language-field details[open] label { margin: 5px 0; }
+.invite-language-options { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.invite-language-options legend { padding: 0; }

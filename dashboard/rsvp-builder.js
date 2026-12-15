@@ -113,8 +113,8 @@
     }
     const item = {
       id: crypto.randomUUID(), type, question: type === 'choice' ? 'Choose an option' : 'New question',
-      hint: '', branch, required: false,
-      ...(type === 'choice' ? { options: ['Option 1', 'Option 2'] } : {}),
+      hint: '', branch, required: false, spanish: {},
+      ...(type === 'choice' ? { options: ['Option 1', 'Option 2'], spanish: { options: ['', ''] } } : {}),
       ...(type === 'checkbox' ? { checkboxLabel: 'Yes' } : {}),
     };
     section.components.splice(targetIndex(section, index), 0, item);
@@ -306,7 +306,27 @@
       changed();
     };
     wrapper.append(input);
-    parent.append(wrapper);
+    if (!options.spanish) {
+      parent.append(wrapper);
+      return;
+    }
+    const [translations, key] = options.spanish;
+    const pair = node('div', '');
+    pair.className = 'builder-language-field';
+    const toggle = document.createElement('details');
+    toggle.append(node('summary', 'Spanish'));
+    const spanishLabel = node('label', label + ' in Spanish');
+    const spanishInput = document.createElement(options.multiline ? 'textarea' : 'input');
+    spanishInput.lang = 'es';
+    spanishInput.value = translations[key] ?? '';
+    spanishInput.placeholder = 'Uses English when blank';
+    if (options.max) spanishInput.maxLength = options.max;
+    if (options.multiline) spanishInput.rows = 3;
+    spanishInput.oninput = () => { translations[key] = spanishInput.value; changed(); };
+    spanishLabel.append(spanishInput);
+    toggle.append(spanishLabel);
+    pair.append(wrapper, toggle);
+    parent.append(pair);
   }
 
   function answerRoutes(settings) {
@@ -317,7 +337,7 @@
       const route = node('div', '');
       route.className = 'builder-answer-route';
       settingField(route, outcome.status + ' answer label', attendanceLabels()[branch],
-        value => { attendanceLabels()[branch] = value; }, { max: 80 });
+        value => { attendanceLabels()[branch] = value; }, { max: 80, spanish: [attendance().spanish.optionLabels, branch] });
       route.append(node('small', outcome.summary),
         button('Edit ' + outcome.status.toLowerCase() + ' path',
           () => choose({ kind: 'path', branch, section: 'rsvp' })));
@@ -340,6 +360,18 @@
       path: selection.kind === 'path' ? outcomes[selection.branch].status + ' path' : '',
     }[selection.kind];
     if (selection.kind === 'copy') {
+      const languages = node('fieldset', '');
+      languages.className = 'builder-setting-group';
+      languages.append(node('legend', 'Supported languages'), node('p', 'English is available for all invitations.'));
+      const label = node('label', 'Offer Spanish to guests');
+      label.className = 'checkbox';
+      const enable = document.createElement('input');
+      enable.type = 'checkbox';
+      enable.checked = current().spanishEnabled;
+      enable.onchange = () => { current().spanishEnabled = enable.checked; changed(); };
+      label.prepend(enable);
+      languages.append(label);
+      settings.append(languages);
       const groups = {
         'Navigation buttons': ['continueButton', 'backButton', 'submitButton', 'editButton'],
         'Photo buttons': ['takePhotoButton', 'choosePhotoButton'],
@@ -355,7 +387,7 @@
         fields.append(node('legend', title));
         for (const key of keys) {
           settingField(fields, copyLabels[key], current().copy[key], value => { current().copy[key] = value; },
-            { max: key.endsWith('Message') ? 250 : 100, multiline: key.endsWith('Message') });
+            { max: key.endsWith('Message') ? 250 : 100, multiline: key.endsWith('Message'), spanish: [current().spanish.copy, key] });
         }
         settings.append(fields);
       }
@@ -363,9 +395,9 @@
     }
     if (selection.kind === 'intro') {
       settingField(settings, 'Opening with couple names', current().introduction,
-        value => { current().introduction = value; }, { multiline: true, max: 250 });
+        value => { current().introduction = value; }, { multiline: true, max: 250, spanish: [current().spanish, 'introduction'] });
       settingField(settings, 'Opening without couple names', current().introductionFallback,
-        value => { current().introductionFallback = value; }, { multiline: true, max: 250 });
+        value => { current().introductionFallback = value; }, { multiline: true, max: 250, spanish: [current().spanish, 'introductionFallback'] });
       settings.append(node('p', 'Use {coupleNames} to insert the names from Wedding content.'));
       return;
     }
@@ -374,7 +406,7 @@
       const outcome = outcomes[branch];
       settings.append(button('Back to attendance options', () => choose(attendanceSelection, 'logic')));
       settingField(settings, 'Answer label', attendanceLabels()[branch],
-        value => { attendanceLabels()[branch] = value; }, { max: 80 });
+        value => { attendanceLabels()[branch] = value; }, { max: 80, spanish: [attendance().spanish.optionLabels, branch] });
       const heading = node('h3', 'Questions on this path');
       const steps = document.createElement('ol');
       steps.className = 'builder-path-steps';
@@ -396,9 +428,9 @@
       fieldType.onchange = () => { add.disabled = !fieldType.value; };
       settings.append(heading, steps, addLabel, add, node('p', 'After the last step, save as ' + outcome.status + '.'));
       settingField(settings, 'Confirmation heading', current().copy[outcome.title],
-        value => { current().copy[outcome.title] = value; }, { max: 100 });
+        value => { current().copy[outcome.title] = value; }, { max: 100, spanish: [current().spanish.copy, outcome.title] });
       settingField(settings, 'Confirmation message', current().copy[outcome.message],
-        value => { current().copy[outcome.message] = value; }, { max: 250, multiline: true });
+        value => { current().copy[outcome.message] = value; }, { max: 250, multiline: true, spanish: [current().spanish.copy, outcome.message] });
       settings.append(button('Preview this path', () => showPreview(branch)));
       return;
     }
@@ -421,9 +453,9 @@
     }
     if (inspector === 'buttons') {
       settingField(settings, 'Continue button override', item.continueLabel,
-        value => { item.continueLabel = value; }, { max: 50 });
+        value => { item.continueLabel = value; }, { max: 50, spanish: [item.spanish, 'continueLabel'] });
       settingField(settings, 'Back button override', item.backLabel,
-        value => { item.backLabel = value; }, { max: 50 });
+        value => { item.backLabel = value; }, { max: 50, spanish: [item.spanish, 'backLabel'] });
       settings.append(node('p', 'Leave blank to use the wording in Form settings.'));
       return;
     }
@@ -496,12 +528,12 @@
     }
     if (item.type === 'reason' && selection.fromBranch === 'tentative') {
       settingField(settings, 'Tentative question', item.tentativeQuestion,
-        value => { item.tentativeQuestion = value; }, { max: 180 });
+        value => { item.tentativeQuestion = value; }, { max: 180, spanish: [item.spanish, 'tentativeQuestion'] });
     } else {
       settingField(settings, item.type === 'reason' && selection.fromBranch ? 'Decline question' : 'Question',
-        item.question, value => { item.question = value; }, { max: 180 });
+        item.question, value => { item.question = value; }, { max: 180, spanish: [item.spanish, 'question'] });
     }
-    settingField(settings, 'Helper text', item.hint, value => { item.hint = value; }, { max: 250, multiline: true });
+    settingField(settings, 'Helper text', item.hint, value => { item.hint = value; }, { max: 250, multiline: true, spanish: [item.spanish, 'hint'] });
     if (item.type === 'attendance') {
       settings.append(node('p', 'Use {date} to insert the date and time, including “on”.'));
       answerRoutes(settings);
@@ -512,32 +544,35 @@
       menu.append(node('legend', 'Meal options'));
       menu.append(node('p', 'Guests and attending plus-ones see these choices in this order. Leave the list empty to skip the meal question.'));
       const options = current().mealOptions;
+      const translated = current().spanish.mealOptions;
       options.forEach((option, index) => {
         const row = node('div', '');
         row.className = 'builder-choice-row';
-        settingField(row, 'Meal option ' + (index + 1), option, value => { options[index] = value; }, { max: 100 });
-        const remove = button('Remove', () => { options.splice(index, 1); changed(true); });
+        settingField(row, 'Meal option ' + (index + 1), option, value => { options[index] = value; }, { max: 100, spanish: [translated, index] });
+        const remove = button('Remove', () => { options.splice(index, 1); translated.splice(index, 1); changed(true); });
         remove.setAttribute('aria-label', 'Remove meal option ' + (index + 1));
         row.append(remove);
         menu.append(row);
       });
       menu.append(button('Add meal option', () => {
         options.push('');
+        translated.push('');
         changed(true);
         byId('builder-settings').querySelector('.builder-setting-group .builder-choice-row:last-of-type input')?.focus();
       }, options.length >= 12));
       settingField(menu, 'No preference label', current().copy.noMealOption,
-        value => { current().copy.noMealOption = value; }, { max: 100 });
+        value => { current().copy.noMealOption = value; }, { max: 100, spanish: [current().spanish.copy, 'noMealOption'] });
       settings.append(menu);
     }
     if (item.companionQuestion !== undefined) {
-      settingField(settings, 'Plus-one wording', item.companionQuestion, value => { item.companionQuestion = value; }, { max: 180 });
+      settingField(settings, 'Plus-one wording', item.companionQuestion, value => { item.companionQuestion = value; }, { max: 180, spanish: [item.spanish, 'companionQuestion'] });
     }
     if (item.tentativeQuestion !== undefined && !selection.fromBranch) {
-      settingField(settings, 'Tentative wording', item.tentativeQuestion, value => { item.tentativeQuestion = value; }, { max: 180 });
+      settingField(settings, 'Tentative wording', item.tentativeQuestion, value => { item.tentativeQuestion = value; }, { max: 180, spanish: [item.spanish, 'tentativeQuestion'] });
     }
     if (core[item.id]) return;
     if (item.type === 'choice') {
+      const translated = item.spanish.options;
       item.options.forEach((option, index) => {
         const row = node('div', '');
         row.className = 'builder-choice-row';
@@ -549,16 +584,16 @@
               field.condition.value = value.trim();
             }
           }
-        }, { max: 80 });
-        const remove = button('Remove', () => { item.options.splice(index, 1); changed(true); }, item.options.length < 3);
+        }, { max: 80, spanish: [translated, index] });
+        const remove = button('Remove', () => { item.options.splice(index, 1); translated.splice(index, 1); changed(true); }, item.options.length < 3);
         remove.setAttribute('aria-label', 'Remove choice ' + (index + 1));
         row.append(remove);
         settings.append(row);
       });
-      settings.append(button('Add choice', () => { item.options.push(''); changed(true); }, item.options.length >= 8));
+      settings.append(button('Add choice', () => { item.options.push(''); translated.push(''); changed(true); }, item.options.length >= 8));
     }
     if (item.type === 'checkbox') {
-      settingField(settings, 'Checkbox label', item.checkboxLabel, value => { item.checkboxLabel = value; }, { max: 100 });
+      settingField(settings, 'Checkbox label', item.checkboxLabel, value => { item.checkboxLabel = value; }, { max: 100, spanish: [item.spanish, 'checkboxLabel'] });
     }
     settings.append(button('Remove field', () => {
       section.components.splice(section.components.indexOf(item), 1);
