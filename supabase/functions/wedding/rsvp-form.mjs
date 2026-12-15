@@ -16,25 +16,17 @@ export const defaultRsvpCopy = {
 
 export const defaultAttendanceLabels = { attending: 'Yes', declined: 'No', tentative: 'Tentative' };
 
-const englishOpening = {
-  introduction: 'You are formally invited to celebrate the wedding of {coupleNames}.',
-  introductionFallback: 'You are formally invited to celebrate our wedding.',
-};
-const spanishOpening = {
-  introduction: 'Te invitamos cordialmente a celebrar la boda de {coupleNames}.',
-  introductionFallback: 'Te invitamos cordialmente a celebrar nuestra boda.',
-};
+const englishOpening = 'You are formally invited to celebrate the wedding of {coupleNames}.';
+const spanishOpening = 'Te invitamos cordialmente a celebrar la boda de {coupleNames}.';
 
-function openingCopy(current, defaults, greeting) {
-  return Object.fromEntries(Object.entries(defaults).map(([key, text]) => [
-    key, current[key] && current[key] !== text ? current[key] : greeting + text[0].toLowerCase() + text.slice(1),
-  ]));
+function openingCopy(current, defaultText) {
+  return current && current !== defaultText ? current : '{displayName}, ' + defaultText[0].toLowerCase() + defaultText.slice(1);
 }
 
 export const defaultRsvpForm = {
   copy: defaultRsvpCopy,
   mealOptions: ['Chicken', 'Vegetarian'],
-  ...openingCopy({}, englishOpening, '{displayName}, '),
+  introduction: openingCopy(null, englishOpening),
   sections: [
     { id: 'rsvp', title: 'RSVP', components: [
       { id: 'attendance', type: 'attendance', question: 'Can you attend{date}?', companionQuestion: 'Will you be bringing your plus-one?', optionLabels: defaultAttendanceLabels },
@@ -209,7 +201,7 @@ export function validateRsvpForm(form) {
     supportedLanguages: enabledLanguages,
     spanishEnabled: enabledLanguages.includes('es'),
     spanish: {
-      ...translationFields(form.spanish, { introduction: 250, introductionFallback: 250 }),
+      ...translationFields(form.spanish, { introduction: 250 }),
       copy: translationFields(form.spanish?.copy, Object.fromEntries(Object.keys(defaultRsvpCopy)
         .map(key => [key, key.endsWith('Message') ? 250 : 100]))),
       mealOptions: mealOptions.map((_, index) => clean(form.spanish?.mealOptions?.[index] ?? '', 100)),
@@ -217,7 +209,6 @@ export function validateRsvpForm(form) {
     copy: Object.fromEntries(Object.entries(defaultRsvpCopy).map(([key, fallback]) =>
       [key, clean(form.copy?.[key] ?? fallback, key.endsWith('Message') ? 250 : 100, true)])),
     introduction: clean(form.introduction, 250, true),
-    introductionFallback: clean(form.introductionFallback, 250, true),
     sections,
   };
 }
@@ -231,10 +222,10 @@ export function rsvpFormWithDefaults(form) {
     mealOptions,
     supportedLanguages: enabledLanguages,
     spanishEnabled: enabledLanguages.includes('es'),
-    ...openingCopy(form, englishOpening, '{displayName}, '),
+    introduction: openingCopy(form.introduction, englishOpening),
     spanish: {
       ...form.spanish,
-      ...openingCopy(form.spanish ?? {}, spanishOpening, '{displayName}, '),
+      introduction: openingCopy(form.spanish?.introduction, spanishOpening),
       mealOptions: mealOptions.map((meal, index) => form.spanish?.mealOptions?.[index] || spanishMeals.get(meal) || ''),
       copy: { ...spanishCopy, ...form.spanish?.copy },
     },

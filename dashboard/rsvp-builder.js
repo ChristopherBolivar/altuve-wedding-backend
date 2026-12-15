@@ -447,12 +447,11 @@
       return;
     }
     if (selection.kind === 'intro') {
+      settingField(settings, 'Opening message', current().introduction,
+        value => { current().introduction = value; },
+        { multiline: true, max: 250, variables: true, spanish: [current().spanish, 'introduction'] });
       const basics = button('Edit couple names and wedding date', () => action(basics, () => openWeddingContent(true)));
-      settings.append(node('p', 'The couple names and wedding date come from Wedding content → Wedding basics.'), basics);
-      settingField(settings, 'Opening with couple names', current().introduction,
-        value => { current().introduction = value; }, { multiline: true, max: 250, variables: true, spanish: [current().spanish, 'introduction'] });
-      settingField(settings, 'Opening without couple names', current().introductionFallback,
-        value => { current().introductionFallback = value; }, { multiline: true, max: 250, variables: true, spanish: [current().spanish, 'introductionFallback'] });
+      settings.append(basics);
       return;
     }
     if (selection.kind === 'path') {
