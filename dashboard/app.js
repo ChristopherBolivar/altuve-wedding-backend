@@ -801,6 +801,13 @@ async function photoMime(file) {
   throw new Error('Choose a JPEG, PNG, GIF, or WebP photo.');
 }
 
+function trackGalleryUploads(form, change) {
+  const uploads = Number(form.dataset.uploads || 0) + change;
+  form.dataset.uploads = uploads;
+  const save = form.querySelector('button[type="submit"]');
+  if (save) save.disabled = uploads > 0 || form.dataset.saving === 'true';
+}
+
 function imageEditor(label, value) {
   const container = document.createElement('div');
   const input = document.createElement('input');
@@ -812,20 +819,24 @@ function imageEditor(label, value) {
   const status = node('output', '');
   status.setAttribute('role', 'status');
   let url = value;
-  async function show() {
+  async function show(file) {
+    const requested = url;
     const oldUrl = preview.src;
     preview.removeAttribute('src');
     if (oldUrl.startsWith('blob:')) URL.revokeObjectURL(oldUrl);
     preview.hidden = true;
     if (!url.startsWith('/api/wedding/images/')) return;
     try {
-      const response = await request('images/' + url.split('/').at(-1));
-      const src = URL.createObjectURL(await response.blob());
+      const image = file || await (await request('images/' + requested.split('/').at(-1), {
+        signal: AbortSignal.timeout(15000),
+      })).blob();
+      if (requested !== url) return;
+      const src = URL.createObjectURL(image);
       preview.onload = preview.onerror = () => URL.revokeObjectURL(src);
       preview.src = src;
       preview.hidden = false;
     } catch (error) {
-      status.textContent = 'Preview unavailable. ' + error.message;
+      if (requested === url) status.textContent = 'Preview unavailable. ' + error.message;
     }
   }
   show();
@@ -833,23 +844,23 @@ function imageEditor(label, value) {
     if (!file) return false;
     const form = input.closest('form');
     if (!form) return false;
-    form.dataset.uploads = Number(form.dataset.uploads || 0) + 1;
+    trackGalleryUploads(form, 1);
     input.disabled = true;
     status.textContent = 'Uploading ' + file.name + '…';
     try {
       const mime = await photoMime(file);
       const response = await request('images', {
-        method: 'POST', headers: { 'Content-Type': mime }, body: file,
+        method: 'POST', headers: { 'Content-Type': mime }, body: file, signal: AbortSignal.timeout(60000),
       });
       url = (await response.json()).url;
       status.textContent = 'Uploaded. Save the gallery to publish this photo.';
-      await show();
+      show(file);
       return true;
     } catch (error) {
       status.textContent = file.name + ' — ' + error.message;
       return false;
     } finally {
-      form.dataset.uploads = Number(form.dataset.uploads) - 1;
+      trackGalleryUploads(form, -1);
       input.disabled = false;
       input.value = '';
     }
@@ -929,7 +940,7 @@ function editorFields(container, schema, values, imageUploads = []) {
           for (const file of accepted) queue.push({ file, upload: addRow({}) });
           if (running) return;
           running = add.disabled = true;
-          form.dataset.uploads = Number(form.dataset.uploads || 0) + 1;
+          trackGalleryUploads(form, 1);
           try {
             while (queue.length) {
               const { file, upload } = queue.shift();
@@ -943,7 +954,7 @@ function editorFields(container, schema, values, imageUploads = []) {
             if (skipped) results.push(`${skipped} skipped. The gallery holds up to 40 photos.`);
             notice.textContent = results.join(' ');
           } finally {
-            form.dataset.uploads = Number(form.dataset.uploads) - 1;
+            trackGalleryUploads(form, -1);
             running = add.disabled = false;
           }
         }
@@ -1024,18 +1035,26 @@ byId('show-content').onclick = (event) => action(event.currentTarget, async () =
       const form = document.createElement('form');
       const read = editorFields(form, schema, content[key]);
       const save = node('button', 'Save section');
+      save.type = 'submit';
       save.className = 'primary';
       const status = node('output', '');
       status.setAttribute('role', 'status');
       form.append(save, status);
-      form.onsubmit = (submission) => {
+      form.onsubmit = async (submission) => {
         submission.preventDefault();
-        status.textContent = '';
-        action(save, async () => {
-          if (Number(form.dataset.uploads)) throw new Error('Wait for the gallery uploads to finish.');
+        if (Number(form.dataset.uploads) || form.dataset.saving === 'true') return;
+        form.dataset.saving = 'true';
+        save.disabled = true;
+        status.textContent = 'Saving…';
+        try {
           await api('content/' + key, 'PUT', read());
           status.textContent = 'Saved.';
-        });
+        } catch (error) {
+          status.textContent = error.message;
+        } finally {
+          form.dataset.saving = 'false';
+          save.disabled = Number(form.dataset.uploads) > 0;
+        }
       };
       section.append(node('summary', title), form);
       editor.append(section);
