@@ -201,11 +201,31 @@
     group.setAttribute('role', 'group');
     group.setAttribute('aria-label', 'Attendance paths');
     for (const [branch, outcome] of Object.entries(outcomes)) {
+      const chain = node('section', '');
+      chain.className = 'builder-chain';
+      chain.dataset.branch = branch;
       const route = button(branchName(branch), () => choose({ kind: 'path', branch, section: 'rsvp' }));
       route.className = 'builder-branch';
       route.setAttribute('aria-pressed', String(selection.kind === 'path' && selection.branch === branch));
-      route.append(node('small', outcome.summary));
-      group.append(route);
+      route.append(node('small', outcome.status + ' path'));
+      chain.append(route);
+      const steps = document.createElement('ol');
+      steps.className = 'builder-chain-steps';
+      for (const step of pathQuestions(branch)) {
+        const row = node('li', '');
+        const label = step.type === 'reason' ? outcome.status + ' reason' : core[step.id] || step.wording;
+        const edit = button(label, () => choose({ kind: 'field', section: step.sectionId, field: step.id, fromBranch: branch }));
+        edit.setAttribute('aria-pressed', String(selection.field === step.id && selection.fromBranch === branch));
+        if (step.type === 'meal') edit.append(node('small', current().mealOptions.length + ' meal options'));
+        if (step.condition) edit.append(node('small', 'Conditional'));
+        row.append(edit);
+        steps.append(row);
+      }
+      const ending = node('li', '');
+      ending.append(button(outcome.status + ' confirmation', () => choose({ kind: 'path', branch, section: 'rsvp' })));
+      steps.append(ending);
+      chain.append(steps);
+      group.append(chain);
     }
     return group;
   }
@@ -216,6 +236,16 @@
     opening.className = 'builder-opening';
     opening.setAttribute('aria-pressed', String(selection.kind === 'intro'));
     outline.replaceChildren(opening);
+    const attendanceStep = button('Attendance', () => choose(attendanceSelection));
+    attendanceStep.className = 'builder-opening';
+    attendanceStep.setAttribute('aria-pressed', String(selection.field === 'attendance'));
+    attendanceStep.append(node('small', 'Edit answers & conditional logic'));
+    outline.append(attendanceStep, branchPicker());
+    const fieldOrder = document.createElement('details');
+    fieldOrder.className = 'builder-field-order';
+    fieldOrder.open = selection.kind === 'section' || Boolean(outline.dataset.fieldOrderOpen);
+    fieldOrder.ontoggle = () => { if (fieldOrder.isConnected) outline.dataset.fieldOrderOpen = fieldOrder.open ? 'true' : ''; };
+    fieldOrder.append(node('summary', 'Reorder fields and sections'));
     current().sections.forEach((section, sectionIndex, sections) => {
       const container = node('section', '');
       container.className = 'builder-section';
@@ -236,13 +266,13 @@
       }
       container.append(head);
       section.components.forEach((item, index) => {
+        if (item.id === 'attendance') return;
         const row = node('div', '');
         row.className = 'builder-row builder-field';
         const chooseField = button(item.question || 'Untitled field', () => choose({ kind: 'field', section: section.id, field: item.id }));
         chooseField.className = 'builder-select';
         chooseField.setAttribute('aria-pressed', String(selection.field === item.id));
-        const label = item.id === 'attendance' ? 'Edit answers & conditional logic' :
-          core[item.id] ?? (types[item.type] + ' · ' + branchName(item.branch));
+        const label = core[item.id] ?? (types[item.type] + ' · ' + branchName(item.branch));
         chooseField.append(node('small', label));
         row.append(chooseField);
         if (!locked.has(item.id)) {
@@ -257,12 +287,12 @@
         }
         dropTarget(row, data => acceptsField(section, data), data => dropField(section, index, data));
         container.append(row);
-        if (item.id === 'attendance') container.append(branchPicker());
       });
       dropTarget(container, data => data.kind === 'section' ? section.id !== 'rsvp' : acceptsField(section, data),
         data => data.kind === 'section' ? moveSection(data.section, section.id) : dropField(section, section.components.length, data));
-      outline.append(container);
+      fieldOrder.append(container);
     });
+    outline.append(fieldOrder);
   }
 
   function settingField(parent, label, value, update, options = {}) {
@@ -348,7 +378,7 @@
       const heading = node('h3', 'Questions on this path');
       const steps = document.createElement('ol');
       steps.className = 'builder-path-steps';
-      for (const step of previewSteps(branch, false, true).filter(item => !item.opening && item.type !== 'confirmation')) {
+      for (const step of pathQuestions(branch)) {
         const followUp = node('li', '');
         followUp.append(button(step.wording || 'Untitled field', () => choose({
           kind: 'field', section: step.sectionId, field: step.id, fromBranch: branch,
@@ -464,16 +494,46 @@
       settings.append(node('p', 'Radio and checkbox answers earlier in this section can show or hide this field.'));
       return;
     }
-    settingField(settings, 'Question', item.question, value => { item.question = value; }, { max: 180 });
+    if (item.type === 'reason' && selection.fromBranch === 'tentative') {
+      settingField(settings, 'Tentative question', item.tentativeQuestion,
+        value => { item.tentativeQuestion = value; }, { max: 180 });
+    } else {
+      settingField(settings, item.type === 'reason' && selection.fromBranch ? 'Decline question' : 'Question',
+        item.question, value => { item.question = value; }, { max: 180 });
+    }
     settingField(settings, 'Helper text', item.hint, value => { item.hint = value; }, { max: 250, multiline: true });
     if (item.type === 'attendance') {
       settings.append(node('p', 'Use {date} to insert the date and time, including “on”.'));
       answerRoutes(settings);
     }
+    if (item.type === 'meal') {
+      const menu = node('fieldset', '');
+      menu.className = 'builder-setting-group';
+      menu.append(node('legend', 'Meal options'));
+      menu.append(node('p', 'Guests and attending plus-ones see these choices in this order. Leave the list empty to skip the meal question.'));
+      const options = current().mealOptions;
+      options.forEach((option, index) => {
+        const row = node('div', '');
+        row.className = 'builder-choice-row';
+        settingField(row, 'Meal option ' + (index + 1), option, value => { options[index] = value; }, { max: 100 });
+        const remove = button('Remove', () => { options.splice(index, 1); changed(true); });
+        remove.setAttribute('aria-label', 'Remove meal option ' + (index + 1));
+        row.append(remove);
+        menu.append(row);
+      });
+      menu.append(button('Add meal option', () => {
+        options.push('');
+        changed(true);
+        byId('builder-settings').querySelector('.builder-setting-group .builder-choice-row:last-of-type input')?.focus();
+      }, options.length >= 12));
+      settingField(menu, 'No preference label', current().copy.noMealOption,
+        value => { current().copy.noMealOption = value; }, { max: 100 });
+      settings.append(menu);
+    }
     if (item.companionQuestion !== undefined) {
       settingField(settings, 'Plus-one wording', item.companionQuestion, value => { item.companionQuestion = value; }, { max: 180 });
     }
-    if (item.tentativeQuestion !== undefined) {
+    if (item.tentativeQuestion !== undefined && !selection.fromBranch) {
       settingField(settings, 'Tentative wording', item.tentativeQuestion, value => { item.tentativeQuestion = value; }, { max: 180 });
     }
     if (core[item.id]) return;
@@ -521,6 +581,7 @@
         for (const item of section.components) {
           if (item.type === 'companion' && (!companion || branch !== 'attending')) continue;
           if (['meal', 'dietary'].includes(item.type) && branch !== 'attending') continue;
+          if (item.type === 'meal' && !showConditional && !current().mealOptions.length) continue;
           if (item.type === 'reason' && (branch === 'attending' || (branch === 'declined' && companion))) continue;
           if (item.branch && !['all', branch].includes(item.branch)) continue;
           if (!showConditional && item.condition && active.get(item.condition.field) !== item.condition.value) continue;
@@ -538,6 +599,10 @@
     return steps;
   }
 
+  function pathQuestions(branch) {
+    return previewSteps(branch, false, true).filter(item => !item.opening && item.type !== 'confirmation');
+  }
+
   function renderPreview() {
     const steps = previewSteps();
     previewIndex = Math.max(0, Math.min(previewIndex, steps.length - 1));
@@ -553,7 +618,7 @@
     }
     const options = step.type === 'attendance' ? ['attending', 'declined', 'tentative'].map(key => [key, branchName(key)]) :
       step.type === 'choice' ? step.options.map(value => [value, value]) :
-      step.type === 'meal' ? [['sample', 'Sample meal'], ['', copy.noMealOption]] :
+      step.type === 'meal' ? [...current().mealOptions.map(value => [value, value]), ['', copy.noMealOption]] :
       step.type === 'checkbox' ? [['checked', step.checkboxLabel]] : [];
     if (options.length) {
       const list = node('div', '');

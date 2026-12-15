@@ -186,6 +186,16 @@ button.danger:hover:not(:disabled) { background: #6c211d; }
 .builder-answer-route button { justify-self: start; }
 .builder-answer-route small, .builder-path-steps small { color: #566259; }
 .builder-path-steps small { display: block; padding: 3px 5px; }
+.builder-opening small, .builder-chain-steps small { display: block; color: #566259; font-weight: 400; }
+.builder-chain { margin: 3px 0 6px; border: 1px solid #d4d9d1; border-radius: 8px; padding: 8px; }
+.builder-chain > button { width: 100%; background: #edf0e9; }
+.builder-chain-steps { display: grid; gap: 8px; list-style: none; padding: 0 0 0 14px; margin: 8px 0 0 8px; border-left: 1px solid #a6b3a9; }
+.builder-chain-steps li { position: relative; }
+.builder-chain-steps li::before { content: ''; position: absolute; left: -14px; top: 50%; width: 14px; border-top: 1px solid #a6b3a9; }
+.builder-chain-steps button { width: 100%; text-align: left; overflow-wrap: anywhere; }
+.builder-chain-steps li:last-child button { background: #f1f2ef; }
+.builder-field-order summary { cursor: pointer; padding: 8px 0; }
+.builder-field-order .builder-section + .builder-section { margin-top: 8px; }
 @media (max-width: 760px) {
   .builder-mobile-nav { display: flex; margin: 8px 0; }
   #builder-panel .builder-layout { grid-template-columns: minmax(0, 1fr); }

@@ -18,6 +18,7 @@ export const defaultAttendanceLabels = { attending: 'Yes', declined: 'No', tenta
 
 export const defaultRsvpForm = {
   copy: defaultRsvpCopy,
+  mealOptions: ['Chicken', 'Vegetarian'],
   introduction: 'You are formally invited to celebrate the wedding of {coupleNames}.',
   introductionFallback: 'You are formally invited to celebrate our wedding.',
   sections: [
@@ -119,7 +120,16 @@ export function validateRsvpForm(form) {
     sections.at(-1).components.at(-1)?.id !== 'selfie' || [...reference.keys()].some(id => !componentIds.has(id))) {
     throw new ApiError(422, 'Keep RSVP first and finish with wishes and selfie. The form can contain up to 30 fields.');
   }
+  const mealInput = form.mealOptions ?? defaultRsvpForm.mealOptions;
+  if (!Array.isArray(mealInput) || mealInput.length > 12) {
+    throw new ApiError(422, 'Add up to 12 meal choices.');
+  }
+  const mealOptions = mealInput.map(option => clean(option, 100, true));
+  if (new Set(mealOptions.map(option => option.toLowerCase())).size !== mealOptions.length) {
+    throw new ApiError(422, 'Use a different name for each meal choice.');
+  }
   return {
+    mealOptions,
     copy: Object.fromEntries(Object.entries(defaultRsvpCopy).map(([key, fallback]) =>
       [key, clean(form.copy?.[key] ?? fallback, key.endsWith('Message') ? 250 : 100, true)])),
     introduction: clean(form.introduction, 250, true),
@@ -132,6 +142,7 @@ export function rsvpFormWithDefaults(form) {
   if (!form) return defaultRsvpForm;
   return {
     ...form,
+    mealOptions: form.mealOptions ?? defaultRsvpForm.mealOptions,
     copy: { ...defaultRsvpCopy, ...form.copy },
     sections: form.sections.map(section => ({
       ...section,
