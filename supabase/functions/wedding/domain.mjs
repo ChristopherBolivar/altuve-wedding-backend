@@ -126,11 +126,12 @@ export function calendarFile(content, uid) {
 }
 
 export function csv(invites) {
-  const rows = [['Invitation', 'Guest', 'Plus-one name', 'RSVP', 'Meal', 'Dietary notes', 'Responded at', 'Archived']];
+  const rows = [['Invitation', 'Guest', 'Plus-one name', 'RSVP', 'RSVP reason', 'Meal', 'Dietary notes', 'Responded at', 'Archived']];
   for (const invite of invites) {
     for (const guest of invite.guests) {
       rows.push([invite.name, guest.name, guest.companionName,
-        guest.attending === null ? 'Pending' : guest.attending ? 'Attending' : 'Declined',
+        guest.rsvpStatus === 'tentative' ? 'Tentative' : guest.attending === null ? 'Pending' : guest.attending ? 'Attending' : 'Declined',
+        guest.reason || '',
         guest.meal, guest.dietary, invite.respondedAt ?? '', invite.archived ? 'Yes' : 'No']);
     }
   }

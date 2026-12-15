@@ -67,7 +67,7 @@ Example RSVP body. Use the guest IDs returned by GET.
 }
 ```
 
-Include one answer per guest or reserved plus-one. The deadline applies to revisions as well as initial responses. Invitation codes are stored as hashes. An archived invitation keeps its response and notes, appears under the Archived filter and in CSV, and can be restored with the same code. An invitation's code stays the same for its lifetime. Permanent deletion is separate and requires reviewing the invitation and typing `DELETE`.
+Include one answer per guest or reserved plus-one. Use `status` with `attending`, `declined`, or `tentative`. Include `reason` for a named guest who declines or is tentative, and for a tentative plus-one. The reason appears to admins and in the CSV. The deadline applies to revisions as well as initial responses. Invitation codes are stored as hashes. An archived invitation keeps its response and notes, appears under the Archived filter and in CSV, and can be restored with the same code. An invitation's code stays the same for its lifetime. Permanent deletion is separate and requires reviewing the invitation and typing `DELETE`.
 
 ## Dashboard endpoints
 
@@ -131,3 +131,14 @@ Set `WEDDING_GUEST_ORIGINS` to the guest site's exact HTTPS origin. This origin
 can call the name lookup. The admin dashboard uses `WEDDING_ALLOWED_ORIGINS`.
 
 Enter an optional mailing address in **New invitation**. To see guest details, expand the invitation in **Guest list**. Choose **Edit** to unlock the name, display name, and mailing address for that guest, then save or cancel. Addresses are available only to authenticated wedding admins. Pagination controls appear at 10 or more matching invitations. The guest list shows 25 invitations per page by default and offers 10 or 50. Search and filter apply across the full list.
+
+### Guest wishes and profile photo
+
+The invitation page uses its permanent bearer code to load and save the RSVP
+and private wish. The profile photo is optional and belongs to that invitation.
+The dashboard displays the wish when an admin expands the invitation.
+
+- `GET / PUT /api/invites/wishes` reads or saves `{message}` up to 1,000 characters.
+- `GET / PUT / DELETE /api/invites/profile-photo` reads, replaces or removes the
+  invitation’s JPEG, PNG, GIF or WebP profile photo, up to 4 MiB.
+- `GET /api/admin/invitations/{id}/wish` reads the message for an authenticated admin.

@@ -150,13 +150,20 @@ function update(invitation) {
   renderInvitations();
 }
 
+function rsvpStatus(guest) {
+  return guest.rsvpStatus || (guest.attending === null ? 'pending' : guest.attending ? 'attending' : 'declined');
+}
+
+const rsvpLabels = { pending: 'Pending', attending: 'Attending', declined: 'Declined', tentative: 'Tentative' };
+
 function renderStats() {
   const guests = invitations.filter((invite) => !invite.archived).flatMap((invite) => invite.guests);
   const totals = [
     ['Invited', guests.length],
     ['Attending', guests.filter((guest) => guest.attending === true).length],
     ['Declined', guests.filter((guest) => guest.attending === false).length],
-    ['Pending', guests.filter((guest) => guest.attending === null).length],
+    ['Tentative', guests.filter((guest) => rsvpStatus(guest) === 'tentative').length],
+    ['Pending', guests.filter((guest) => rsvpStatus(guest) === 'pending').length],
   ];
   byId('stats').replaceChildren(...totals.map(([label, total]) => {
     const tile = document.createElement('div');
@@ -361,7 +368,7 @@ function guestDetailsEditor(invite, guest, individual) {
 function guestResponse(guest, showName) {
   const row = document.createElement('div');
   row.className = 'guest-response';
-  const status = guest.attending === null ? 'Pending' : (guest.attending ? 'Attending' : 'Declined');
+  const status = rsvpLabels[rsvpStatus(guest)];
   if (showName) {
     const heading = node('h3', guestDisplayName(guest));
     row.append(heading);
@@ -370,6 +377,7 @@ function guestResponse(guest, showName) {
   facts.className = 'response-facts';
   const entries = [];
   if (showName) entries.push(['RSVP', status]);
+  if (guest.reason) entries.push(['RSVP reason', guest.reason]);
   if (guest.meal) entries.push(['Meal', guest.meal]);
   if (guest.dietary) entries.push(['Dietary restrictions', guest.dietary]);
   for (const [label, value] of entries) {
@@ -388,15 +396,13 @@ function invitationDetails(invite) {
   const namedGuests = invite.guests.filter((guest) => !guest.plusOne);
   const plusOnes = invite.guests.filter((guest) => guest.plusOne);
   const individual = namedGuests.length === 1;
-  const attending = individual ? namedGuests[0].attending : null;
+  const state = individual ? rsvpStatus(namedGuests[0]) : null;
   const summary = document.createElement('summary');
   summary.append(node('strong', invite.name));
   const badges = document.createElement('span');
   badges.className = 'invitation-badges';
-  const status = individual && attending !== null
-    ? (attending ? 'Attending' : 'Declined')
-    : (invite.respondedAt ? 'Responded' : 'Pending');
-  badges.append(statusBadge(status, attending ? 'accepted' : 'neutral'));
+  const status = individual ? rsvpLabels[state] : (invite.respondedAt ? 'Responded' : 'Pending');
+  badges.append(statusBadge(status, state === 'attending' ? 'accepted' : 'neutral'));
   if (invite.archived) badges.append(statusBadge('Archived', 'neutral'));
   if (plusOnes.length) badges.append(statusBadge(individual ? '+1 included' : plusOnes.length + ' plus-ones', 'neutral'));
   summary.append(badges);
@@ -414,8 +420,30 @@ function invitationDetails(invite) {
     }
     body.append(row);
   }
-  details.addEventListener('toggle', () => {
-    if (details.open) for (const editor of guestEditors) editor.loadAddress();
+  const wish = document.createElement('section');
+  wish.className = 'guest-wish';
+  wish.hidden = true;
+  const message = node('p', '');
+  wish.append(node('h3', 'Wish for the couple'), message);
+  body.append(wish);
+  let loadingWish = false;
+  let loadedWish = false;
+  details.addEventListener('toggle', async () => {
+    if (!details.open) return;
+    for (const editor of guestEditors) editor.loadAddress();
+    if (loadingWish || loadedWish) return;
+    loadingWish = true;
+    try {
+      const result = await api('invitations/' + invite.id + '/wish');
+      message.textContent = result.message;
+      wish.hidden = !result.message;
+      loadedWish = true;
+    } catch (error) {
+      message.textContent = error.message;
+      wish.hidden = false;
+    } finally {
+      loadingWish = false;
+    }
   });
   if (invite.respondedAt) {
     const lastResponse = node('p', 'Last response ');

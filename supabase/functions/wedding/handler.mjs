@@ -4,6 +4,8 @@ import { allContent, ApiError, calendarFile, calendarLinks, clean, csv, imagePat
 
 const ROOT = '/functions/v1/wedding';
 const BUCKET = 'wedding-gallery';
+const PROFILE_BUCKET = 'wedding-guest-profiles';
+const MAX_PROFILE = 4 * 1024 * 1024;
 const MAX_JSON = 512 * 1024;
 const MAX_IMAGE = 8 * 1024 * 1024;
 
@@ -44,6 +46,14 @@ async function readBytes(request, limit) {
     offset += chunk.length;
   }
   return bytes;
+}
+
+async function imageBody(request, limit) {
+  const mime = request.headers.get('Content-Type')?.trim().toLowerCase();
+  if (!mime || !Object.hasOwn(imageTypes, mime)) throw new ApiError(415, 'Choose a JPEG, PNG, GIF or WebP image.');
+  const bytes = await readBytes(request, limit);
+  if (bytes.length < 12 || !imageTypes[mime](bytes)) throw new ApiError(422, 'The image does not match its file type.');
+  return { mime, bytes };
 }
 
 async function jsonBody(request) {
@@ -170,10 +180,7 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
     }
 
     if (path === '/api/admin/images' && method === 'POST') {
-      const mime = request.headers.get('Content-Type')?.trim().toLowerCase();
-      if (!mime || !Object.hasOwn(imageTypes, mime)) throw new ApiError(415, 'Choose a JPEG, PNG, GIF or WebP image.');
-      const bytes = await readBytes(request, MAX_IMAGE);
-      if (bytes.length < 12 || !imageTypes[mime](bytes)) throw new ApiError(422, 'The image does not match its file type.');
+      const { mime, bytes } = await imageBody(request, MAX_IMAGE);
       const id = crypto.randomUUID();
       await unwrap(db.storage.from(BUCKET).upload(id, bytes, { contentType: mime, upsert: false }));
       try {
@@ -260,6 +267,12 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
       if (!updated) throw new ApiError(409, 'This invitation changed or was deleted. Refresh and try again.');
       return { body: { code, invitation: { id, name: invite.name } } };
     }
+    const wishPath = /^\/api\/admin\/invitations\/(\d{1,10})\/wish$/.exec(path);
+    if (wishPath && method === 'GET' && Number(wishPath[1]) <= 2147483647) {
+      const invite = await unwrap(db.from('invitations').select('guest_wish').eq('id', Number(wishPath[1])).maybeSingle());
+      if (!invite) throw new ApiError(404, 'Invitation not found.');
+      return { body: { message: invite.guest_wish } };
+    }
     const invitePath = /^\/api\/admin\/invitations\/(\d{1,10})$/.exec(path);
     if (invitePath && Number(invitePath[1]) <= 2147483647 && method === 'DELETE') {
       const data = await jsonBody(request);
@@ -268,6 +281,8 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
       const deleted = await unwrap(db.from('invitations').delete()
         .eq('id', Number(invitePath[1])).eq('name', name).select('id').maybeSingle());
       if (!deleted) throw new ApiError(409, 'This invitation changed or was deleted. Refresh and try again.');
+      const { error } = await db.storage.from(PROFILE_BUCKET).remove([String(deleted.id)]);
+      if (error) logger.error('Guest profile cleanup failed', error.statusCode ?? 'unknown');
       return { body: { deleted: true } };
     }
     if (invitePath && Number(invitePath[1]) <= 2147483647 && method === 'PATCH') {
@@ -291,6 +306,14 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
     return { raw: await unwrap(db.storage.from(BUCKET).download(id)), mime: record.mime };
   }
 
+  async function activeInvitation(token) {
+    if (!token || !/^[A-Za-z0-9_-]{24,100}$/.test(token)) throw new ApiError(404, 'Invitation code is invalid or inactive.');
+    const invite = await unwrap(db.from('invitations').select('id,name,display_name,guest_wish')
+      .eq('token_hash', await codeHash(token)).eq('archived', false).maybeSingle());
+    if (!invite) throw new ApiError(404, 'Invitation code is invalid or inactive.');
+    return invite;
+  }
+
   async function route(request, path) {
     const token = bearer(request);
     const method = request.method;
@@ -300,11 +323,37 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
       return { body: { status: 'ok' } };
     }
     if (path === '/api/invites/name' && method === 'GET') {
-      if (!token || !/^[A-Za-z0-9_-]{24,100}$/.test(token)) throw new ApiError(404, 'Invitation code is invalid or inactive.');
-      const invite = await unwrap(db.from('invitations').select('name,display_name').eq('token_hash', await codeHash(token))
-        .eq('archived', false).maybeSingle());
-      if (!invite) throw new ApiError(404, 'Invitation code is invalid or inactive.');
+      const invite = await activeInvitation(token);
       return { body: { name: invite.name, displayName: invite.display_name || null } };
+    }
+    if (path === '/api/invites/wishes' && ['GET', 'PUT'].includes(method)) {
+      const invite = await activeInvitation(token);
+      if (method === 'GET') return { body: { message: invite.guest_wish } };
+      const { message } = await jsonBody(request);
+      const updated = await unwrap(db.from('invitations').update({ guest_wish: clean(message, 1000) })
+        .eq('id', invite.id).eq('archived', false).select('guest_wish').maybeSingle());
+      if (!updated) throw new ApiError(404, 'Invitation code is invalid or inactive.');
+      return { body: { message: updated.guest_wish } };
+    }
+    if (path === '/api/invites/profile-photo' && ['GET', 'PUT', 'DELETE'].includes(method)) {
+      const invite = await activeInvitation(token);
+      const key = String(invite.id);
+      const bucket = db.storage.from(PROFILE_BUCKET);
+      if (method === 'GET') {
+        const { data: exists, error } = await bucket.exists(key);
+        if (error && !/not found|does not exist/i.test(error.message)) await unwrap({ error });
+        if (!exists) throw new ApiError(404, 'No profile photo has been added.');
+        const blob = await unwrap(bucket.download(key, { cache: 'no-store' }));
+        if (!Object.hasOwn(imageTypes, blob.type)) throw new ApiError(503, 'The profile photo could not be opened.');
+        return { raw: blob, mime: blob.type };
+      }
+      if (method === 'DELETE') {
+        await unwrap(bucket.remove([key]));
+        return { body: { removed: true } };
+      }
+      const { mime, bytes } = await imageBody(request, MAX_PROFILE);
+      await unwrap(bucket.upload(key, bytes, { contentType: mime, cacheControl: '0', upsert: true }));
+      return { body: { uploaded: true } };
     }
     if (path === '/api/rsvp' && ['GET', 'PUT'].includes(method)) {
       if (!token) throw new ApiError(401, 'An invitation code is required.');
@@ -335,10 +384,15 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
     const pathname = new URL(request.url).pathname;
     const prefix = pathname.startsWith(ROOT + '/') ? ROOT : '/wedding';
     const path = pathname.startsWith(prefix + '/') ? pathname.slice(prefix.length) : pathname;
-    const guestLookup = path === '/api/invites/name' &&
-      (request.method === 'GET' || (request.method === 'OPTIONS' &&
-        request.headers.get('Access-Control-Request-Method') === 'GET'));
-    const originAllowed = allowedOrigins.includes(origin) || (guestLookup && guestOrigins.includes(origin));
+    const guestMethods = {
+      '/api/invites/name': ['GET'],
+      '/api/invites/wishes': ['GET', 'PUT'],
+      '/api/invites/profile-photo': ['GET', 'PUT', 'DELETE'],
+      '/api/rsvp': ['GET', 'PUT'],
+    };
+    const method = request.method === 'OPTIONS' ? request.headers.get('Access-Control-Request-Method') : request.method;
+    const guestAccess = guestMethods[path]?.includes(method);
+    const originAllowed = allowedOrigins.includes(origin) || (guestAccess && guestOrigins.includes(origin));
     const headers = new Headers({
       'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', Vary: 'Origin',
       'Referrer-Policy': 'no-referrer',
