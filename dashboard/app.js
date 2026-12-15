@@ -256,8 +256,8 @@ function guestDetailsEditor(invite, guest, individual) {
   const grid = document.createElement('div');
   grid.className = 'guest-fields';
   const definitions = {
-    name: [guest.plusOne ? 'Plus-one name' : 'Guest name', 120],
-    ...(individual && !guest.plusOne ? { displayName: ['Display name (optional)', 120] } : {}),
+    name: ['Guest name', 120],
+    ...(individual ? { displayName: ['Display name (optional)', 120] } : {}),
     ...addressLabels,
   };
   const inputs = {};
@@ -268,8 +268,7 @@ function guestDetailsEditor(invite, guest, individual) {
     input.maxLength = limit;
     input.autocomplete = 'off';
     input.placeholder = '—';
-    input.required = key === 'name' && !guest.plusOne;
-    input.readOnly = key === 'name' && guest.plusOne;
+    input.required = key === 'name';
     if (['line1', 'line2'].includes(key)) label.className = 'full-field';
     label.append(input);
     grid.append(label);
@@ -291,7 +290,7 @@ function guestDetailsEditor(invite, guest, individual) {
   fields.append(grid);
   form.append(fields, actions, status);
 
-  let saved = { name: guest.plusOne ? guest.companionName : guest.name, displayName: invite.displayName };
+  let saved = { name: guest.name, displayName: invite.displayName };
   let loaded = false;
   const path = 'invitations/' + invite.id + '/guests/' + guest.id;
   function fill() {
@@ -301,7 +300,7 @@ function guestDetailsEditor(invite, guest, individual) {
     fields.disabled = !enabled;
     edit.hidden = enabled;
     cancel.hidden = save.hidden = !enabled;
-    if (enabled) (guest.plusOne ? inputs.line1 : inputs.name).focus();
+    if (enabled) inputs.name.focus();
   }
   fill();
   async function loadAddress() {
@@ -333,9 +332,9 @@ function guestDetailsEditor(invite, guest, individual) {
     event.preventDefault();
     if (fields.disabled || save.disabled) return;
     const mailingAddress = Object.fromEntries(addressFields.map((key) => [key, inputs[key].value.trim()]));
-    const name = guest.plusOne ? undefined : inputs.name.value.trim();
+    const name = inputs.name.value.trim();
     const displayName = inputs.displayName?.value.trim();
-    if (!guest.plusOne && !name) {
+    if (!name) {
       status.textContent = 'Enter the guest name.';
       inputs.name.focus();
       return;
@@ -405,13 +404,16 @@ function invitationDetails(invite) {
 
   const body = document.createElement('div');
   body.className = 'invitation-body';
-  const guestEditors = invite.guests.map((guest) => {
+  const guestEditors = [];
+  for (const guest of invite.guests) {
     const row = guestResponse(guest, !individual || guest.plusOne);
-    const editor = guestDetailsEditor(invite, guest, individual);
-    row.append(editor.form);
+    if (!guest.plusOne) {
+      const editor = guestDetailsEditor(invite, guest, individual);
+      row.append(editor.form);
+      guestEditors.push(editor);
+    }
     body.append(row);
-    return editor;
-  });
+  }
   details.addEventListener('toggle', () => {
     if (details.open) for (const editor of guestEditors) editor.loadAddress();
   });
