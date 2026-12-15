@@ -2,7 +2,7 @@
  * Run with Node 18+. Configure SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in
  * the shell. The existing Auth user ID can also be bound after a manual invite.
  */
-const handles = new Set(['courtneybarrios', 'davidaltuve', 'fefe']);
+const handles = new Set(['courtneybarrios', 'davidaltuve', 'fefe', 'christopherbolivar']);
 const [action, handle, identity, redirect] = process.argv.slice(2);
 const project = process.env.SUPABASE_URL?.replace(/\/$/, '');
 const key = process.env.SUPABASE_SERVICE_ROLE_KEY;

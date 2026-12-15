@@ -31,9 +31,9 @@ Open [the local dashboard](http://127.0.0.1:8766/) and sign in as the local user
 4. Disable public sign-ups in the hosted Supabase Auth settings. Set the dashboard as the Auth Site URL and add its exact URL to the Auth redirect allowlist. Configure custom SMTP before sending external invitations. Set the Auth minimum password length to at least 16, matching the dashboard.
 5. Update `public.wedding_settings` in Supabase to set the RSVP deadline and meal choices. Verify sign-in, photo draft and publication access, a test invitation's RSVP, CSV export, and an invite email on the hosted setup.
 
-### Three shared admins
+### Shared admins
 
-The migration reserves the admin slots `courtneybarrios`, `davidaltuve`, and `fefe`. Each slot grants the same access to the shared dashboard once linked to its own Supabase Auth user. Invitations, RSVPs, and wedding content are shared across all three.
+The migrations reserve `courtneybarrios`, `christopherbolivar`, `davidaltuve`, and `fefe` as admin slots. Each slot grants the same access to the shared dashboard once linked to its own Supabase Auth user. Invitations, RSVPs, and wedding content are shared across all active admins.
 
 Keep `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` in a trusted shell. To send a production invitation and bind the resulting user:
 
@@ -41,7 +41,7 @@ Keep `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` in a trusted shell. To send 
 node scripts/provision-admin.mjs invite courtneybarrios person@example.com https://your-wedding-domain.example/admin/
 ```
 
-For accounts already created in Supabase Auth, use `node scripts/provision-admin.mjs bind HANDLE AUTH_USER_ID`. This also works if you prefer to invite through the Supabase Dashboard. Three independently traceable accounts require three distinct Auth identities. If you're using one email temporarily, bind it to one slot and keep the other two unassigned. To reassign a slot, set that slot's `user_id` to null in the trusted Supabase dashboard before linking the new person. Revoking that binding immediately removes dashboard access.
+For accounts already created in Supabase Auth, use `node scripts/provision-admin.mjs bind HANDLE AUTH_USER_ID`. This also works if you prefer to invite through the Supabase Dashboard. Each person signs in with their own Supabase Auth identity. Leave unassigned slots empty until those admins have accounts. To reassign a slot, set that slot's `user_id` to null in the trusted Supabase dashboard before linking the new person. Revoking that binding immediately removes dashboard access.
 
 ## API for the future guest site
 
