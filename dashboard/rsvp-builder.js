@@ -362,15 +362,31 @@
     if (selection.kind === 'copy') {
       const languages = node('fieldset', '');
       languages.className = 'builder-setting-group';
-      languages.append(node('legend', 'Supported languages'), node('p', 'English is available for all invitations.'));
-      const label = node('label', 'Offer Spanish to guests');
-      label.className = 'checkbox';
-      const enable = document.createElement('input');
-      enable.type = 'checkbox';
-      enable.checked = current().spanishEnabled;
-      enable.onchange = () => { current().spanishEnabled = enable.checked; changed(); };
-      label.prepend(enable);
-      languages.append(label);
+      languages.append(node('legend', 'Supported languages'),
+        node('p', 'Enable at least one language. With both enabled, invitations open in the guest’s preferred language.'));
+      const options = [['en', 'English'], ['es', 'Spanish']];
+      const enabled = current().supportedLanguages;
+      const controls = options.map(([language, title]) => {
+        const label = node('label', title);
+        label.className = 'checkbox';
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.checked = enabled.includes(language);
+        label.prepend(input);
+        languages.append(label);
+        return input;
+      });
+      function requireOne() {
+        const checked = controls.filter(control => control.checked);
+        for (const control of controls) control.disabled = control.checked && checked.length === 1;
+      }
+      for (const control of controls) control.onchange = () => {
+        current().supportedLanguages = options.filter((_, index) => controls[index].checked).map(([language]) => language);
+        current().spanishEnabled = current().supportedLanguages.includes('es');
+        requireOne();
+        changed();
+      };
+      requireOne();
       settings.append(languages);
       const groups = {
         'Navigation buttons': ['continueButton', 'backButton', 'submitButton', 'editButton'],

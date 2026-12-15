@@ -464,7 +464,9 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
         const primary = result.invitation.guests.find(guest => !guest.plusOne);
         const profile = primary && await unwrap(db.from('guests').select('mailing_address')
           .eq('id', primary.id).eq('invitation_id', result.invitation.id).maybeSingle());
-        const preferredLanguage = profile?.mailing_address?.preferredLanguage ?? null;
+        const guestLanguages = profile?.mailing_address?.languagesSpoken;
+        const preferredLanguage = guestLanguages?.length === 1
+          ? guestLanguages[0] : profile?.mailing_address?.preferredLanguage ?? null;
         const formAnswers = Object.fromEntries(Object.entries(row.rsvp_form_answers).map(([key, value]) => [key, value.value ?? value.answer]));
         return { body: { ...result, preferredLanguage, formAnswers } };
       }

@@ -85,6 +85,7 @@ function fieldSpanish(item) {
 }
 
 const customTypes = ['shortText', 'longText', 'choice', 'checkbox'];
+const languages = ['en', 'es'];
 const branches = ['all', 'attending', 'declined', 'tentative'];
 const reference = new Map(defaultRsvpForm.sections.flatMap(section =>
   section.components.map(component => [component.id, { section: section.id, component }])));
@@ -96,6 +97,18 @@ function validId(value, used) {
   }
   used.add(value);
   return value;
+}
+
+function supportedLanguages(form) {
+  if (form.supportedLanguages === undefined) {
+    return form.spanishEnabled === false ? ['en'] : [...languages];
+  }
+  const supported = form.supportedLanguages;
+  if (!Array.isArray(supported) || supported.length < 1 || supported.length > languages.length ||
+      new Set(supported).size !== supported.length || supported.some(language => !languages.includes(language))) {
+    throw new ApiError(422, 'Enable English, Spanish, or both.');
+  }
+  return languages.filter(language => supported.includes(language));
 }
 
 export function validateRsvpForm(form) {
@@ -176,9 +189,11 @@ export function validateRsvpForm(form) {
   if (new Set(mealOptions.map(option => option.toLowerCase())).size !== mealOptions.length) {
     throw new ApiError(422, 'Use a different name for each meal choice.');
   }
+  const enabledLanguages = supportedLanguages(form);
   return {
     mealOptions,
-    spanishEnabled: form.spanishEnabled !== false,
+    supportedLanguages: enabledLanguages,
+    spanishEnabled: enabledLanguages.includes('es'),
     spanish: {
       ...translationFields(form.spanish, { introduction: 250, introductionFallback: 250 }),
       copy: translationFields(form.spanish?.copy, Object.fromEntries(Object.keys(defaultRsvpCopy)
@@ -196,10 +211,12 @@ export function validateRsvpForm(form) {
 export function rsvpFormWithDefaults(form) {
   form ??= defaultRsvpForm;
   const mealOptions = form.mealOptions ?? defaultRsvpForm.mealOptions;
+  const enabledLanguages = supportedLanguages(form);
   return {
     ...form,
     mealOptions,
-    spanishEnabled: form.spanishEnabled !== false,
+    supportedLanguages: enabledLanguages,
+    spanishEnabled: enabledLanguages.includes('es'),
     spanish: {
       introduction: 'Te invitamos cordialmente a celebrar la boda de {coupleNames}.',
       introductionFallback: 'Te invitamos cordialmente a celebrar nuestra boda.',
