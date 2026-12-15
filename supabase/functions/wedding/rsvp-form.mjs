@@ -4,6 +4,10 @@ export const defaultRsvpCopy = {
   continueButton: 'Continue', backButton: 'Back', submitButton: 'Submit RSVP', editButton: 'Edit my response',
   confirmationTitle: 'Thank you for your response.',
   confirmationMessage: 'Your RSVP, wishes, and photo have been saved.',
+  declineConfirmationTitle: 'Thank you for letting us know.',
+  declineConfirmationMessage: 'We’ve saved your response. You can update it from this invitation if your plans change.',
+  tentativeConfirmationTitle: 'Tentative RSVP saved.',
+  tentativeConfirmationMessage: 'Open this invitation again when you’re ready to confirm.',
   takePhotoButton: 'Take a selfie', choosePhotoButton: 'Choose a photo',
   skipOption: 'Skip', noMealOption: 'No preference',
   choiceRequired: 'Choose a response to continue.', textRequired: 'Enter an answer to continue.',
@@ -117,7 +121,7 @@ export function validateRsvpForm(form) {
   }
   return {
     copy: Object.fromEntries(Object.entries(defaultRsvpCopy).map(([key, fallback]) =>
-      [key, clean(form.copy?.[key] ?? fallback, key === 'confirmationMessage' ? 250 : 100, true)])),
+      [key, clean(form.copy?.[key] ?? fallback, key.endsWith('Message') ? 250 : 100, true)])),
     introduction: clean(form.introduction, 250, true),
     introductionFallback: clean(form.introductionFallback, 250, true),
     sections,
@@ -145,10 +149,13 @@ function responseStatus(answer) {
 export function validateFormAnswers(form, guests, roster, raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new ApiError(422, 'Submit valid form answers.');
   const known = new Map(roster.map(guest => [guest.id, guest]));
-  const primary = guests.find(answer => known.has(answer?.id) && !known.get(answer.id).plusOne);
+  const namedGuests = roster.filter(guest => !guest.plusOne);
+  const primary = guests.find(answer => answer?.id === namedGuests[0]?.id);
+  const shortPath = namedGuests.length === 1 && primary && ['declined', 'tentative'].includes(responseStatus(primary));
   const results = {};
   for (const section of form.sections) {
-    const subjects = section.id === 'rsvp' ? guests : primary ? [primary] : [];
+    if (shortPath && section.id === 'closing') continue;
+    const subjects = section.id === 'rsvp' ? (shortPath ? [primary] : guests) : primary ? [primary] : [];
     for (const guest of subjects) {
       if (!guest || !known.has(guest.id)) continue;
       for (const item of section.components) {

@@ -173,3 +173,20 @@ button.danger:hover:not(:disabled) { background: #6c211d; }
 
 .builder-setting-group { display: grid; gap: 8px; border: 1px solid #dedfd3; border-radius: 8px; margin: 0; padding: 8px; min-width: 0; }
 .builder-setting-group legend { font-size: .85rem; font-weight: 650; }
+
+.builder-mobile-nav { display: none; }
+.builder-branches { display: grid; gap: 5px; margin: 4px 9px 8px 20px; padding-left: 10px; border-left: 1px solid #c0cbbe; }
+.builder-branch { display: grid; gap: 2px; text-align: left; }
+.builder-branch small { color: #566259; font-size: .78rem; }
+.builder-branch[aria-pressed=true], .builder-mobile-nav [aria-pressed=true] { background: #dce9de; border-color: #6b8471; }
+.builder-path-steps { display: grid; gap: 6px; margin: 0; padding-left: 20px; }
+.builder-path-steps button { width: 100%; text-align: left; }
+@media (max-width: 760px) {
+  .builder-mobile-nav { display: flex; margin: 8px 0; }
+  #builder-panel .builder-layout { grid-template-columns: minmax(0, 1fr); }
+  .builder-canvas { grid-row: 1; }
+  .builder-library { grid-row: 2; }
+  #builder-panel[data-builder-pane=canvas] .builder-inspector,
+  #builder-panel[data-builder-pane=settings] :is(.builder-canvas, .builder-library) { display: none; }
+  .builder-mobile-nav button, .builder-branch, .builder-path-steps button { min-height: 44px; }
+}

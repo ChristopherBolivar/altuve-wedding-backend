@@ -8,6 +8,11 @@
   };
   const locked = new Set(['attendance', 'wish', 'selfie']);
   const branches = { all: 'All paths', attending: 'Yes', declined: 'No', tentative: 'Tentative' };
+  const outcomes = {
+    attending: { summary: 'Guest details · Wishes · Selfie', status: 'Attending', title: 'confirmationTitle', message: 'confirmationMessage' },
+    declined: { summary: 'Decline reason · Finish RSVP', status: 'Declined', title: 'declineConfirmationTitle', message: 'declineConfirmationMessage' },
+    tentative: { summary: 'Tentative reason · Finish RSVP', status: 'Tentative', title: 'tentativeConfirmationTitle', message: 'tentativeConfirmationMessage' },
+  };
   let state;
   let selection = { kind: 'intro' };
   let previewIndex = 0;
@@ -33,7 +38,9 @@
   const copyLabels = {
     continueButton: 'Continue button', backButton: 'Back button', submitButton: 'Submit button',
     editButton: 'Edit response button', confirmationTitle: 'Confirmation heading',
-    confirmationMessage: 'Confirmation message', takePhotoButton: 'Take photo button',
+    confirmationMessage: 'Confirmation message', declineConfirmationTitle: 'Decline confirmation heading',
+    declineConfirmationMessage: 'Decline confirmation message', tentativeConfirmationTitle: 'Tentative confirmation heading',
+    tentativeConfirmationMessage: 'Tentative confirmation message', takePhotoButton: 'Take photo button',
     choosePhotoButton: 'Choose photo button', skipOption: 'Skip option', noMealOption: 'No meal preference option',
     choiceRequired: 'Missing choice message', textRequired: 'Missing text message', photoRequired: 'Missing photo message',
   };
@@ -61,11 +68,21 @@
     refreshButtons();
   }
 
+  function showBuilderPane(pane, focus = false) {
+    byId('builder-panel').dataset.builderPane = pane;
+    byId('builder-mobile-canvas').setAttribute('aria-pressed', String(pane === 'canvas'));
+    byId('builder-mobile-settings').setAttribute('aria-pressed', String(pane === 'settings'));
+    if (focus && pane === 'settings' && matchMedia('(max-width: 760px)').matches) {
+      byId('builder-settings-title').focus();
+    }
+  }
+
   function choose(next) {
     selection = next;
     inspector = 'text';
     renderOutline();
     renderSettings();
+    showBuilderPane('settings', true);
   }
 
   function addSection() {
@@ -77,6 +94,7 @@
     current().sections.splice(-1, 0, section);
     selection = { kind: 'section', section: section.id };
     changed(true);
+    showBuilderPane('settings');
     byId('builder-settings').querySelector('input')?.focus();
   }
 
@@ -101,6 +119,7 @@
     selection = { kind: 'field', section: section.id, field: item.id };
     inspector = 'text';
     changed(true);
+    showBuilderPane('settings');
     byId('builder-settings').querySelector('input')?.focus();
   }
 
@@ -173,6 +192,21 @@
     else moveField(sectionById(data.section), data.field, section, index);
   }
 
+  function branchPicker() {
+    const group = node('div', '');
+    group.className = 'builder-branches';
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', 'Attendance paths');
+    for (const [branch, outcome] of Object.entries(outcomes)) {
+      const route = button(branchName(branch), () => choose({ kind: 'path', branch, section: 'rsvp' }));
+      route.className = 'builder-branch';
+      route.setAttribute('aria-pressed', String(selection.kind === 'path' && selection.branch === branch));
+      route.append(node('small', outcome.summary));
+      group.append(route);
+    }
+    return group;
+  }
+
   function renderOutline() {
     const outline = byId('builder-outline');
     const opening = button('Invitation opening', () => choose({ kind: 'intro' }));
@@ -219,6 +253,7 @@
         }
         dropTarget(row, data => acceptsField(section, data), data => dropField(section, index, data));
         container.append(row);
+        if (item.id === 'attendance') container.append(branchPicker());
       });
       dropTarget(container, data => data.kind === 'section' ? section.id !== 'rsvp' : acceptsField(section, data),
         data => data.kind === 'section' ? moveSection(data.section, section.id) : dropField(section, section.components.length, data));
@@ -250,13 +285,16 @@
     }
     byId('builder-settings-title').textContent = {
       intro: 'Invitation opening', section: 'Section settings', field: 'Field settings', copy: 'Form settings',
+      path: selection.kind === 'path' ? branchName(selection.branch) + ' path' : '',
     }[selection.kind];
     if (selection.kind === 'copy') {
       const groups = {
         'Navigation buttons': ['continueButton', 'backButton', 'submitButton', 'editButton'],
         'Photo buttons': ['takePhotoButton', 'choosePhotoButton'],
         'Option labels': ['skipOption', 'noMealOption'],
-        'Confirmation screen': ['confirmationTitle', 'confirmationMessage'],
+        'Attending confirmation': ['confirmationTitle', 'confirmationMessage'],
+        'Declined confirmation': ['declineConfirmationTitle', 'declineConfirmationMessage'],
+        'Tentative confirmation': ['tentativeConfirmationTitle', 'tentativeConfirmationMessage'],
         'Validation messages': ['choiceRequired', 'textRequired', 'photoRequired'],
       };
       for (const [title, keys] of Object.entries(groups)) {
@@ -265,7 +303,7 @@
         fields.append(node('legend', title));
         for (const key of keys) {
           settingField(fields, copyLabels[key], current().copy[key], value => { current().copy[key] = value; },
-            { max: key === 'confirmationMessage' ? 250 : 100, multiline: key === 'confirmationMessage' });
+            { max: key.endsWith('Message') ? 250 : 100, multiline: key.endsWith('Message') });
         }
         settings.append(fields);
       }
@@ -277,6 +315,25 @@
       settingField(settings, 'Opening without couple names', current().introductionFallback,
         value => { current().introductionFallback = value; }, { multiline: true, max: 250 });
       settings.append(node('p', 'Use {coupleNames} to insert the names from Wedding content.'));
+      return;
+    }
+    if (selection.kind === 'path') {
+      const branch = selection.branch;
+      const outcome = outcomes[branch];
+      const heading = node('p', 'When the guest selects ' + branchName(branch) + ', they see:');
+      const steps = document.createElement('ol');
+      steps.className = 'builder-path-steps';
+      for (const step of previewSteps(branch, false, true).filter(item => !item.opening && item.type !== 'confirmation')) {
+        const followUp = node('li', '');
+        followUp.append(button(step.wording || 'Untitled field', () => choose({ kind: 'field', section: step.sectionId, field: step.id })));
+        steps.append(followUp);
+      }
+      settings.append(heading, steps, node('p', 'After the last step, save as ' + outcome.status + '.'));
+      settingField(settings, 'Confirmation heading', current().copy[outcome.title],
+        value => { current().copy[outcome.title] = value; }, { max: 100 });
+      settingField(settings, 'Confirmation message', current().copy[outcome.message],
+        value => { current().copy[outcome.message] = value; }, { max: 250, multiline: true });
+      settings.append(button('Preview this path', () => showPreview(branch)));
       return;
     }
     const section = selectedSection();
@@ -304,17 +361,13 @@
     if (inspector === 'logic') {
       if (core[item.id]) {
         if (item.type === 'attendance') {
-          settings.append(node('p', 'Each choice saves its RSVP status. Set a custom follow-up field to that path using its Logic tab.'));
-          const paths = node('dl', '');
-          for (const status of ['attending', 'declined', 'tentative']) {
-            paths.append(node('dt', branchName(status)), node('dd', 'Records ' + branches[status]));
-          }
-          settings.append(paths);
+          settings.append(node('p', 'Each answer opens its own path. Choose a path to review its follow-ups and confirmation.'));
+          settings.append(branchPicker());
         } else {
           const notes = {
             companion: 'Shown when a plus-one is attending.', meal: 'Shown to attending guests when meals are configured.',
             dietary: 'Optional for attending guests.', reason: 'Required for tentative guests and named guests who decline.',
-            wish: 'Required before submitting and includes the public-display acknowledgement.', selfie: 'Required before submitting.',
+            wish: 'Required for guests who say Yes and includes the public-display acknowledgement.', selfie: 'Required for guests who say Yes.',
           };
           settings.append(node('p', notes[item.type]));
         }
@@ -418,12 +471,15 @@
     }));
   }
 
-  function previewSteps() {
-    const branch = byId('builder-preview-choices').querySelector(':checked').value;
-    const withCompanion = byId('builder-preview-companion').checked;
+  function previewSteps(
+    branch = byId('builder-preview-choices').querySelector(':checked').value,
+    withCompanion = byId('builder-preview-companion').checked,
+    showConditional = false,
+  ) {
     const steps = [];
     for (const section of current().sections) {
-      const subjects = section.id === 'rsvp' && withCompanion ? [false, true] : [false];
+      if (branch !== 'attending' && section.id === 'closing') continue;
+      const subjects = section.id === 'rsvp' && branch === 'attending' && withCompanion ? [false, true] : [false];
       for (const companion of subjects) {
         const active = new Map();
         for (const item of section.components) {
@@ -431,17 +487,18 @@
           if (['meal', 'dietary'].includes(item.type) && branch !== 'attending') continue;
           if (item.type === 'reason' && (branch === 'attending' || (branch === 'declined' && companion))) continue;
           if (item.branch && !['all', branch].includes(item.branch)) continue;
-          if (item.condition && active.get(item.condition.field) !== item.condition.value) continue;
+          if (!showConditional && item.condition && active.get(item.condition.field) !== item.condition.value) continue;
           const key = item.id + ':' + companion;
           const chosen = previewValues.get(key);
           if (chosen !== undefined) active.set(item.id, chosen);
           const wording = item.type === 'reason' && branch === 'tentative' ? item.tentativeQuestion :
             companion && item.companionQuestion ? item.companionQuestion : item.question;
-          steps.push({ ...item, key, wording: wording?.replaceAll('{date}', ' on the wedding date'), opening: item.type === 'attendance' && !companion });
+          steps.push({ ...item, key, sectionId: section.id, wording: wording?.replaceAll('{date}', ' on the wedding date'), opening: item.type === 'attendance' && !companion });
         }
       }
     }
-    steps.push({ type: 'confirmation', wording: current().copy.confirmationTitle, hint: current().copy.confirmationMessage });
+    const outcome = outcomes[branch];
+    steps.push({ type: 'confirmation', wording: current().copy[outcome.title], hint: current().copy[outcome.message] });
     return steps;
   }
 
@@ -498,7 +555,7 @@
     }
     const last = previewIndex === steps.length - 1;
     byId('builder-preview-back').textContent = step.backLabel || copy.backButton;
-    byId('builder-preview-next').textContent = step.continueLabel || (step.type === 'selfie' ? copy.submitButton : copy.continueButton);
+    byId('builder-preview-next').textContent = step.continueLabel || (steps[previewIndex + 1]?.type === 'confirmation' ? copy.submitButton : copy.continueButton);
     byId('builder-preview-next').hidden = last;
     byId('builder-preview-back').disabled = previewIndex === 0;
     byId('builder-preview-next').disabled = last;
@@ -510,6 +567,7 @@
     selection = { kind: 'intro' };
     previewIndex = 0;
     byId('builder-reload').hidden = true;
+    showBuilderPane('canvas');
     changed(true);
   }
 
@@ -545,12 +603,16 @@
   for (const tab of byId('builder-inspector-tabs').querySelectorAll('button')) {
     tab.onclick = () => { inspector = tab.dataset.inspector; renderSettings(); };
   }
-  byId('builder-show-preview').onclick = () => {
+  function showPreview(branch) {
+    if (branch) byId('builder-preview-choices').querySelector(`input[value="${branch}"]`).checked = true;
     previewIndex = 0;
     previewValues.clear();
     renderPreview();
     byId('builder-preview-dialog').showModal();
-  };
+  }
+  byId('builder-show-preview').onclick = () => showPreview(selection.branch);
+  byId('builder-mobile-canvas').onclick = () => showBuilderPane('canvas');
+  byId('builder-mobile-settings').onclick = () => showBuilderPane('settings', true);
   byId('builder-close-preview').onclick = () => byId('builder-preview-dialog').close();
   byId('builder-close-history').onclick = () => byId('builder-history-dialog').close();
   byId('builder-show-history').onclick = event => action(event.currentTarget, async () => {

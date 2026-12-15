@@ -67,7 +67,7 @@ Example RSVP body. Use the guest IDs returned by GET.
 }
 ```
 
-Include one answer per guest or reserved plus-one. Use `status` with `attending`, `declined`, or `tentative`. Include `reason` for a named guest who declines or is tentative, and for a tentative plus-one. The reason appears to admins and in the CSV. The deadline applies to revisions as well as initial responses. Invitation codes are stored as hashes. An archived invitation keeps its response and notes, appears under the Archived filter and in CSV, and can be restored with the same code. An invitation's code stays the same for its lifetime. Permanent deletion is separate and requires reviewing the invitation and typing `DELETE`.
+Include one answer per guest or reserved plus-one on the attending path. For an individual invitation, the declining and tentative paths submit only the named guest’s response. Use `status` with `attending`, `declined`, or `tentative`. Include `reason` for a named guest who declines or is tentative, and for a tentative plus-one. The reason appears to admins and in the CSV. The deadline applies to revisions as well as initial responses. Invitation codes are stored as hashes. An archived invitation keeps its response and notes, appears under the Archived filter and in CSV, and can be restored with the same code. An invitation's code stays the same for its lifetime. Permanent deletion is separate and requires reviewing the invitation and typing `DELETE`.
 
 ## Dashboard endpoints
 
@@ -147,8 +147,7 @@ The dashboard displays the wish when an admin expands the invitation.
 
 Open **RSVP builder** to edit the existing conversation. Drag custom sections
 between RSVP and Wishes and selfie. Drag fields into a section or use the move
-buttons to reorder them. Attendance starts the RSVP section, and the wishes
-and selfie steps always finish the form.
+buttons to reorder them. Attendance starts the RSVP section. Expand the attendance paths to see the follow-ups and confirmation for each answer. Wishes and selfie finish the attending path. Declined and tentative responses finish after their applicable follow-ups.
 
 Use **Add fields**, the **Form canvas**, and **Field settings** to add short text, long text, radio, or checkbox fields. Change attendance option labels without changing their RSVP status. Use **Logic** to show a field for an attendance path or an earlier radio or checkbox answer in the same section. Fields in the RSVP section are asked per invited guest. Fields in
 custom sections appear once per invitation. Use the preview to check the paths,

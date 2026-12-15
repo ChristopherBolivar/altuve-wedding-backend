@@ -110,7 +110,7 @@
         <p>Changes appear in the public wedding API when you save a section.</p>
         <div id="content-editor" class="card"></div>
       </section>
-      <section id="builder-panel" hidden>
+      <section id="builder-panel" data-builder-pane="canvas" hidden>
         <div class="toolbar">
           <h1>RSVP builder</h1>
           <div class="actions">
@@ -123,6 +123,10 @@
         </div>
         <p id="builder-status" role="status"></p>
         <button id="builder-reload" type="button" hidden>Discard local edits and reload</button>
+        <nav class="builder-mobile-nav actions" aria-label="Builder view">
+          <button id="builder-mobile-canvas" type="button" aria-pressed="true">Form canvas</button>
+          <button id="builder-mobile-settings" type="button" aria-pressed="false">Field settings</button>
+        </nav>
         <div class="builder-layout">
           <aside class="card builder-card builder-library" aria-labelledby="builder-library-title">
             <h2 id="builder-library-title">Add fields</h2>
@@ -136,7 +140,7 @@
             <div id="builder-outline"></div>
           </section>
           <aside class="card builder-card builder-inspector" aria-labelledby="builder-settings-title">
-            <h2 id="builder-settings-title">Field settings</h2>
+            <h2 id="builder-settings-title" tabindex="-1">Field settings</h2>
             <nav id="builder-inspector-tabs" class="builder-inspector-tabs" aria-label="Field settings">
               <button type="button" data-inspector="text" aria-pressed="true">Text &amp; choices</button>
               <button type="button" data-inspector="logic" aria-pressed="false">Logic</button>
