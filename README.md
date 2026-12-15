@@ -98,7 +98,7 @@ For recovery, back up both Postgres and the gallery bucket. A database restore p
 
 ## Guest QR codes
 
-Expand a guest invitation and click **Show QR**. With an empty `WEDDING_RSVP_URL` build variable, the dashboard shows a downloadable preview QR that encodes the permanent code as plain text. Keep those previews for testing. When the guest RSVP page is ready, set `WEDDING_RSVP_URL` to its HTTPS invitation route prefix, such as `https://altuve-2027.chrisbolivar.dev/invites/`. The dashboard appends the permanent code to the path. The guest page reads it and passes it as a bearer token to the API.
+Expand a guest invitation and click **Show QR**. With an empty `WEDDING_RSVP_URL` build variable, the dashboard shows a downloadable preview QR that encodes the permanent code as plain text. Keep those previews for testing. When the guest RSVP page is ready, set `WEDDING_RSVP_URL` to its HTTPS invitation route prefix, such as `https://altuve.chrisbolivar.dev/invites/`. The dashboard appends the permanent code to the path. The guest page reads it and passes it as a bearer token to the API.
 
 The database stores a hash for guest lookup and an AES-GCM encrypted copy for authenticated admin reprints. If an invitation predates encrypted storage, enter its saved original code when prompted. The API checks it against the original hash before saving it; it never changes the invitation code. If that earlier code was never saved, it cannot be recovered from the hash.
 
