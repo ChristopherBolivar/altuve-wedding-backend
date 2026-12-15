@@ -216,6 +216,17 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
       }));
       return { status: 201, body: { invitation, code } };
     }
+    const detailsPath = /^\/api\/admin\/invitations\/(\d{1,10})\/guests\/(\d{1,10})\/details$/.exec(path);
+    if (detailsPath && method === 'PUT' && detailsPath.slice(1).every((id) => Number(id) <= 2147483647)) {
+      const data = await jsonBody(request);
+      const invitation = await unwrap(db.rpc('wedding_save_guest_details', {
+        p_invitation_id: Number(detailsPath[1]), p_guest_id: Number(detailsPath[2]),
+        p_name: Object.hasOwn(data, 'name') ? clean(data.name, 120, true) : null,
+        p_display_name: Object.hasOwn(data, 'displayName') ? clean(data.displayName, 120) : null,
+        p_mailing_address: mailingAddress(data.mailingAddress),
+      }));
+      return { body: { invitation } };
+    }
     const addressPath = /^\/api\/admin\/invitations\/(\d{1,10})\/guests\/(\d{1,10})\/mailing-address$/.exec(path);
     if (addressPath && addressPath.slice(1).every((id) => Number(id) <= 2147483647) && ['GET', 'PUT'].includes(method)) {
       const [, invitationId, guestId] = addressPath;

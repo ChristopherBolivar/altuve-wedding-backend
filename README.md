@@ -130,4 +130,4 @@ database row IDs and archived invitations.
 Set `WEDDING_GUEST_ORIGINS` to the guest site's exact HTTPS origin. This origin
 can call the name lookup. The admin dashboard uses `WEDDING_ALLOWED_ORIGINS`.
 
-Enter an optional mailing address in **New invitation**. To edit any guest’s address later, expand the invitation in **Guest list** and choose **Mailing address**. Addresses are available only to authenticated wedding admins. The guest list shows 25 invitations per page by default and offers 10 or 50. Search and filter apply across the full list.
+Enter an optional mailing address in **New invitation**. To see guest details, expand the invitation in **Guest list**. Choose **Edit** to unlock the name, display name, and mailing address for that guest, then save or cancel. Addresses are available only to authenticated wedding admins. Pagination controls appear at 10 or more matching invitations. The guest list shows 25 invitations per page by default and offers 10 or 50. Search and filter apply across the full list.

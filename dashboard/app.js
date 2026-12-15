@@ -234,55 +234,132 @@ function statusBadge(status, tone) {
   return badge;
 }
 
-const addressDialog = byId('address-dialog');
-const addressForm = byId('address-form');
-const addressFields = ['line1', 'line2', 'city', 'region', 'postalCode', 'country'];
-let addressPath;
+const addressLabels = {
+  line1: ['Street address', 160],
+  line2: ['Apartment, suite, etc.', 160],
+  city: ['City', 100],
+  region: ['State or region', 100],
+  postalCode: ['ZIP or postal code', 24],
+  country: ['Country', 100],
+};
+const addressFields = Object.keys(addressLabels);
 
 function guestDisplayName(guest) {
   return guest.plusOne ? (guest.companionName || 'Plus-one') : guest.name;
 }
 
-async function editAddress(invite, guest) {
-  const path = 'invitations/' + invite.id + '/guests/' + guest.id + '/mailing-address';
-  const { mailingAddress } = await api(path);
-  if (addressDialog.open) return;
-  addressPath = path;
-  byId('address-guest').textContent = guestDisplayName(guest);
-  byId('address-error').hidden = true;
-  for (const field of addressFields) addressForm.elements[field].value = mailingAddress[field] || '';
-  addressDialog.showModal();
+function guestDetailsEditor(invite, guest, individual) {
+  const form = document.createElement('form');
+  form.className = 'guest-details-form';
+  const fields = document.createElement('fieldset');
+  fields.disabled = true;
+  const grid = document.createElement('div');
+  grid.className = 'guest-fields';
+  const definitions = {
+    name: [guest.plusOne ? 'Plus-one name' : 'Guest name', 120],
+    ...(individual && !guest.plusOne ? { displayName: ['Display name (optional)', 120] } : {}),
+    ...addressLabels,
+  };
+  const inputs = {};
+  for (const [key, [title, limit]] of Object.entries(definitions)) {
+    const label = node('label', title);
+    const input = document.createElement('input');
+    input.name = key;
+    input.maxLength = limit;
+    input.autocomplete = 'off';
+    input.placeholder = '—';
+    input.required = key === 'name' && !guest.plusOne;
+    input.readOnly = key === 'name' && guest.plusOne;
+    if (['line1', 'line2'].includes(key)) label.className = 'full-field';
+    label.append(input);
+    grid.append(label);
+    inputs[key] = input;
+  }
+  const status = node('p', '');
+  status.className = 'form-status';
+  status.setAttribute('role', 'status');
+  const edit = node('button', 'Edit');
+  const save = node('button', 'Save');
+  const cancel = node('button', 'Cancel');
+  edit.type = cancel.type = 'button';
+  save.type = 'submit';
+  save.className = 'primary';
+  save.hidden = cancel.hidden = true;
+  const actions = document.createElement('div');
+  actions.className = 'actions';
+  actions.append(edit, save, cancel);
+  fields.append(grid);
+  form.append(fields, actions, status);
+
+  let saved = { name: guest.plusOne ? guest.companionName : guest.name, displayName: invite.displayName };
+  let loaded = false;
+  const path = 'invitations/' + invite.id + '/guests/' + guest.id;
+  function fill() {
+    for (const [key, input] of Object.entries(inputs)) input.value = saved[key] || '';
+  }
+  function editing(enabled) {
+    fields.disabled = !enabled;
+    edit.hidden = enabled;
+    cancel.hidden = save.hidden = !enabled;
+    if (enabled) (guest.plusOne ? inputs.line1 : inputs.name).focus();
+  }
+  fill();
+  async function loadAddress() {
+    if (loaded || edit.disabled) return;
+    edit.disabled = true;
+    status.textContent = 'Loading mailing address…';
+    try {
+      const { mailingAddress } = await api(path + '/mailing-address');
+      saved = { ...saved, ...mailingAddress };
+      fill();
+      loaded = true;
+      status.textContent = '';
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      edit.disabled = false;
+    }
+  }
+  edit.onclick = async () => {
+    await loadAddress();
+    if (loaded) editing(true);
+  };
+  cancel.onclick = () => {
+    fill();
+    editing(false);
+    edit.focus();
+  };
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    if (fields.disabled || save.disabled) return;
+    const mailingAddress = Object.fromEntries(addressFields.map((key) => [key, inputs[key].value.trim()]));
+    const name = guest.plusOne ? undefined : inputs.name.value.trim();
+    const displayName = inputs.displayName?.value.trim();
+    if (!guest.plusOne && !name) {
+      status.textContent = 'Enter the guest name.';
+      inputs.name.focus();
+      return;
+    }
+    save.disabled = cancel.disabled = true;
+    fields.disabled = true;
+    status.textContent = 'Saving…';
+    try {
+      const response = await api(path + '/details', 'PUT', { name, displayName, mailingAddress });
+      update(response.invitation);
+      byId('feedback').textContent = 'Guest details saved.';
+      const card = byId('invitations').querySelector(`[data-id="${invite.id}"]`);
+      if (card) card.querySelector('summary').focus();
+    } catch (error) {
+      status.textContent = error.message;
+      fields.disabled = false;
+    } finally {
+      save.disabled = cancel.disabled = false;
+    }
+  };
+  return { form, loadAddress };
 }
 
-const addressCancel = byId('address-cancel');
-const addressSave = byId('address-save');
-addressCancel.onclick = () => addressDialog.close();
-addressDialog.addEventListener('cancel', (event) => {
-  if (addressSave.disabled) event.preventDefault();
-});
-addressDialog.addEventListener('close', () => {
-  addressForm.reset();
-});
-addressForm.onsubmit = async (event) => {
-  event.preventDefault();
-  if (addressSave.disabled) return;
-  const error = byId('address-error');
-  error.hidden = true;
-  const data = Object.fromEntries(addressFields.map((field) => [field, addressForm.elements[field].value]));
-  addressSave.disabled = addressCancel.disabled = true;
-  try {
-    await api(addressPath, 'PUT', data);
-    addressDialog.close();
-    byId('feedback').textContent = 'Mailing address saved.';
-  } catch (problem) {
-    error.textContent = problem.message;
-    error.hidden = false;
-  } finally {
-    addressSave.disabled = addressCancel.disabled = false;
-  }
-};
-
-function guestResponse(invite, guest, showName) {
+function guestResponse(guest, showName) {
   const row = document.createElement('div');
   row.className = 'guest-response';
   const status = guest.attending === null ? 'Pending' : (guest.attending ? 'Attending' : 'Declined');
@@ -302,11 +379,6 @@ function guestResponse(invite, guest, showName) {
     facts.append(fact);
   }
   if (entries.length) row.append(facts);
-  const address = node('button', 'Mailing address');
-  address.className = 'address-button';
-  address.setAttribute('aria-label', 'Mailing address for ' + guestDisplayName(guest));
-  address.onclick = () => action(address, () => editAddress(invite, guest));
-  row.append(address);
   return row;
 }
 
@@ -333,9 +405,16 @@ function invitationDetails(invite) {
 
   const body = document.createElement('div');
   body.className = 'invitation-body';
-  for (const guest of invite.guests) {
-    body.append(guestResponse(invite, guest, !individual || guest.plusOne));
-  }
+  const guestEditors = invite.guests.map((guest) => {
+    const row = guestResponse(guest, !individual || guest.plusOne);
+    const editor = guestDetailsEditor(invite, guest, individual);
+    row.append(editor.form);
+    body.append(row);
+    return editor;
+  });
+  details.addEventListener('toggle', () => {
+    if (details.open) for (const editor of guestEditors) editor.loadAddress();
+  });
   if (invite.respondedAt) {
     const lastResponse = node('p', 'Last response ');
     lastResponse.className = 'response-time';
@@ -348,52 +427,80 @@ function invitationDetails(invite) {
     body.append(lastResponse);
   }
 
-  if (invite.displayName) {
-    const displayName = node('p', 'Display name ');
-    displayName.className = 'response-time';
-    displayName.append(node('strong', invite.displayName));
-    body.append(displayName);
-  }
-
   const actions = document.createElement('div');
   actions.className = 'actions invitation-actions';
-  const rename = node('button', individual ? 'Rename guest' : 'Rename');
-  const display = node('button', 'Edit display name');
   const archive = node('button', invite.archived ? 'Restore' : 'Archive');
   const qr = node('button', 'Show QR');
   const remove = node('button', 'Delete');
   remove.className = 'danger-link';
   const path = 'invitations/' + invite.id;
-  rename.onclick = () => {
-    const name = window.prompt(individual ? 'Guest name' : 'Invitation name', invite.name);
-    if (name === null || name.trim() === invite.name) return;
-    action(rename, async () => update((await api(path, 'PATCH', { name })).invitation));
+  const archiveReview = document.createElement('div');
+  archiveReview.className = 'action-review';
+  archiveReview.hidden = true;
+  const archiveConfirm = node('button', 'Archive invitation');
+  const archiveCancel = node('button', 'Cancel');
+  const archiveButtons = document.createElement('div');
+  archiveButtons.className = 'actions';
+  archiveButtons.append(archiveConfirm, archiveCancel);
+  archiveReview.append(node('p', 'Archiving pauses this invitation code. You can restore it later.'), archiveButtons);
+  archive.onclick = () => {
+    if (invite.archived) {
+      action(archive, async () => update((await api(path, 'PATCH', { archived: false })).invitation));
+      return;
+    }
+    archiveReview.hidden = false;
+    archiveCancel.focus();
   };
-  display.onclick = () => {
-    const displayName = window.prompt('Display name guests will see. Leave blank to use the full name.', invite.displayName || '');
-    if (displayName === null || displayName.trim() === (invite.displayName || '')) return;
-    action(display, async () => update((await api(path, 'PATCH', { displayName })).invitation));
+  archiveCancel.onclick = () => {
+    archiveReview.hidden = true;
+    archive.focus();
   };
-  archive.onclick = () => action(archive, async () => {
-    if (!invite.archived && !window.confirm('Archive this invitation and pause guest access? You can restore it later.')) return;
-    update((await api(path, 'PATCH', { archived: !invite.archived })).invitation);
+  archiveConfirm.onclick = () => action(archiveConfirm, async () => {
+    update((await api(path, 'PATCH', { archived: true })).invitation);
   });
+
+  const codeForm = document.createElement('form');
+  codeForm.className = 'action-review';
+  codeForm.hidden = true;
+  const codeLabel = node('label', 'Original invitation code');
+  const codeInput = document.createElement('input');
+  codeInput.required = true;
+  codeInput.autocomplete = 'off';
+  codeLabel.append(codeInput);
+  const codeSave = node('button', 'Show QR');
+  const codeCancel = node('button', 'Cancel');
+  codeCancel.type = 'button';
+  const codeActions = document.createElement('div');
+  codeActions.className = 'actions';
+  codeActions.append(codeSave, codeCancel);
+  codeForm.append(node('p', 'This older invitation needs its original code to show a QR.'), codeLabel, codeActions);
+  codeCancel.onclick = () => {
+    codeForm.reset();
+    codeForm.hidden = true;
+    qr.focus();
+  };
+  codeForm.onsubmit = (event) => {
+    event.preventDefault();
+    action(codeSave, async () => {
+      const data = await api(path + '/code', 'POST', { code: codeInput.value });
+      codeForm.reset();
+      codeForm.hidden = true;
+      showCode(data.code, data.invitation);
+    });
+  };
   qr.onclick = () => action(qr, async () => {
-    const route = path + '/code';
     try {
-      const data = await api(route);
+      const data = await api(path + '/code');
       showCode(data.code, data.invitation);
     } catch (error) {
       if (error.status !== 409) throw error;
-      const code = window.prompt('This invitation was created before QR reprints were available. If you saved its original code, paste it here to make its QR. Otherwise, choose Cancel.');
-      if (code === null) return;
-      const data = await api(route, 'POST', { code });
-      showCode(data.code, data.invitation);
+      codeForm.hidden = false;
+      codeInput.focus();
     }
   });
   remove.onclick = () => reviewDeletion(invite);
-  actions.append(rename, display, archive, qr, remove);
-  body.append(actions);
+  actions.append(archive, qr, remove);
+  body.append(actions, archiveReview, codeForm);
   details.append(body);
   return details;
 }
@@ -413,6 +520,7 @@ function renderInvitations() {
     if (filter === 'responded') return Boolean(invite.respondedAt);
     return true;
   });
+  byId('pagination').hidden = results.length < 10;
   const pageSize = Number(byId('page-size').value);
   const pageCount = Math.max(1, Math.ceil(results.length / pageSize));
   currentPage = Math.min(currentPage, pageCount);
@@ -600,7 +708,25 @@ function storyEditor(label, value) {
   const redo = node('button', 'Redo');
   undo.type = redo.type = 'button';
   history.append(undo, redo);
-  container.append(label, editor, history);
+  const imagePanel = document.createElement('div');
+  imagePanel.className = 'action-review';
+  imagePanel.hidden = true;
+  const imageLabel = node('label', 'Image URL');
+  const imageUrl = document.createElement('input');
+  imageUrl.type = 'url';
+  imageLabel.append(imageUrl);
+  const insert = node('button', 'Insert image');
+  const cancel = node('button', 'Cancel');
+  insert.type = cancel.type = 'button';
+  const imageActions = document.createElement('div');
+  imageActions.className = 'actions';
+  imageActions.append(insert, cancel);
+  const imageStatus = node('p', '');
+  imageStatus.className = 'form-status';
+  imageStatus.setAttribute('role', 'status');
+  imagePanel.append(imageLabel, imageActions, imageStatus);
+  container.append(label, editor, history, imagePanel);
+  let imagePosition;
 
   const quill = new Quill(editor, {
     theme: 'snow',
@@ -617,27 +743,40 @@ function storyEditor(label, value) {
         ],
         handlers: {
           image() {
-            const value = window.prompt('Enter the HTTPS URL of an image');
-            if (!value) return;
-            let url;
-            try {
-              url = new URL(value);
-            } catch {
-              errorMessage('Enter a valid HTTPS image URL.');
-              return;
-            }
-            if (url.protocol !== 'https:' || url.username || url.password) {
-              errorMessage('Enter a valid HTTPS image URL.');
-              return;
-            }
-            const position = this.quill.getSelection(true)?.index ?? this.quill.getLength() - 1;
-            this.quill.insertEmbed(position, 'image', url.href, 'user');
-            this.quill.setSelection(position + 1);
+            imagePosition = this.quill.getSelection(true)?.index ?? this.quill.getLength() - 1;
+            imageStatus.textContent = '';
+            imagePanel.hidden = false;
+            imageUrl.focus();
           },
         },
       },
     },
   });
+  function closeImagePanel() {
+    imagePanel.hidden = true;
+    imageUrl.value = '';
+    quill.focus();
+  }
+  cancel.onclick = closeImagePanel;
+  insert.onclick = () => {
+    let url;
+    try {
+      url = new URL(imageUrl.value);
+      if (url.protocol !== 'https:' || url.username || url.password) throw new Error();
+    } catch {
+      imageStatus.textContent = 'Enter a valid HTTPS image URL.';
+      imageUrl.focus();
+      return;
+    }
+    quill.insertEmbed(imagePosition, 'image', url.href, 'user');
+    closeImagePanel();
+    quill.setSelection(imagePosition + 1);
+  };
+  imageUrl.onkeydown = (event) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    insert.click();
+  };
   quill.root.setAttribute('aria-label', label.textContent);
   quill.root.setAttribute('role', 'textbox');
   quill.root.setAttribute('aria-multiline', 'true');
