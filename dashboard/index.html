@@ -44,46 +44,41 @@
       </div>
       <dl class="stats" id="stats" aria-label="Active guest totals"></dl>
       <div class="layout">
-        <section class="card">
-          <h2>New invitation</h2>
+        <div class="card invite-accordions">
+        <details open>
+          <summary>New invitation</summary>
           <form id="create-form">
-            <label>Guest name <input name="guestName" maxlength="120" required autocomplete="off"></label>
+            <div class="address-grid">
+              <label>Guest name <input name="guestName" maxlength="120" required autocomplete="off"></label>
+              <label>Display name <input name="displayName" maxlength="120" required placeholder="Defaults to guest name" autocomplete="off"></label>
+            </div>
+            <div id="invite-relationship" class="address-grid"></div>
             <div id="invite-languages" class="address-grid"></div>
-            <label>Display name (optional) <input name="displayName" maxlength="120" placeholder="e.g., Uncle Jeff" autocomplete="off"></label>
-            <label class="checkbox"><input type="checkbox" name="plusOne"> Allow one plus-one</label>
-            <fieldset class="new-address">
-              <legend>Mailing address (optional)</legend>
-              <label>Street address <input name="line1" maxlength="160" autocomplete="off"></label>
-              <label>Apartment, suite, etc. <input name="line2" maxlength="160" autocomplete="off"></label>
-              <div class="address-grid">
-                <label>City <input name="city" maxlength="100" autocomplete="off"></label>
-                <label>State or region <input name="region" maxlength="100" autocomplete="off"></label>
-                <label>ZIP or postal code <input name="postalCode" maxlength="24" autocomplete="off"></label>
-                <label>Country <input name="country" maxlength="100" autocomplete="off"></label>
+            <fieldset class="invite-plus-one">
+              <legend>Plus-one allowance</legend>
+              <div class="invite-plus-one-options">
+                <label class="checkbox"><input type="radio" name="plusOne" value="no" required> Guest only</label>
+                <label class="checkbox"><input type="radio" name="plusOne" value="yes" required> Allow one plus-one</label>
               </div>
-              <div id="invite-relationship" class="address-grid"></div>
+            </fieldset>
+            <fieldset class="new-address">
+              <legend>Mailing address</legend>
+              <label>Street address <input name="line1" maxlength="160" required autocomplete="off"></label>
+              <label class="checkbox"><input type="checkbox" name="hasUnit"> Address has an apartment, suite, or unit</label>
+              <label id="invite-unit-field" hidden>Apartment, suite, or unit <input name="line2" maxlength="160" disabled autocomplete="off"></label>
+              <div class="address-grid">
+                <label>City <input name="city" maxlength="100" required autocomplete="off"></label>
+                <label>State or region <input name="region" maxlength="100" required autocomplete="off"></label>
+                <label>ZIP or postal code <input name="postalCode" maxlength="24" required autocomplete="off"></label>
+                <label>Country <input name="country" maxlength="100" required autocomplete="off"></label>
+              </div>
             </fieldset>
             <button class="primary">Create invitation</button>
           </form>
-          <div id="issued" class="notice" hidden>
-            <label for="code" id="code-label">Invitation code</label>
-            <input id="code" readonly>
-            <button type="button" id="copy">Copy code</button>
-            <div id="invite-link-area" hidden>
-              <label for="invite-link">RSVP link</label>
-              <input id="invite-link" readonly>
-              <button type="button" id="copy-link">Copy link</button>
-            </div>
-            <figure id="invite-qr-figure">
-              <canvas id="invite-qr" role="img" aria-label="Invitation QR code"></canvas>
-              <figcaption id="invite-qr-caption"></figcaption>
-            </figure>
-            <a id="download-qr" class="button" download>Download QR</a>
-          </div>
           <p id="feedback" role="status"></p>
-        </section>
-        <section class="card">
-          <h2>Invitations</h2>
+        </details>
+        <details open>
+          <summary>Invitations</summary>
           <div class="filters">
             <label>Search <input id="search" type="search" placeholder="Invitation or guest name"></label>
             <label>Filter <select id="filter" aria-label="Filter invitations">
@@ -103,7 +98,8 @@
               <button id="page-next" type="button">Next</button>
             </div>
           </nav>
-        </section>
+        </details>
+        </div>
       </div>
       </section>
       <section id="content-panel" hidden>
@@ -153,6 +149,28 @@
       </section>
     </section>
   </main>
+  <dialog id="issued" aria-labelledby="invite-qr-title">
+    <div class="toolbar">
+      <h2 id="invite-qr-title">Invitation QR code</h2>
+      <button type="button" id="close-qr" autofocus>Close</button>
+    </div>
+    <figure id="invite-qr-figure">
+      <canvas id="invite-qr" role="img" aria-label="Invitation QR code"></canvas>
+      <figcaption id="invite-qr-caption"></figcaption>
+    </figure>
+    <a id="download-qr" class="button" download>Download QR</a>
+    <div class="qr-copy">
+      <label for="code" id="code-label">Invitation code</label>
+      <input id="code" readonly>
+      <button type="button" id="copy">Copy code</button>
+    </div>
+    <div id="invite-link-area" class="qr-copy" hidden>
+      <label for="invite-link">RSVP link</label>
+      <input id="invite-link" readonly>
+      <button type="button" id="copy-link">Copy link</button>
+    </div>
+    <p id="qr-feedback" role="status"></p>
+  </dialog>
   <dialog id="builder-preview-dialog" class="builder-dialog" aria-labelledby="builder-preview-title">
     <div class="toolbar">
       <h2 id="builder-preview-title">Guest preview</h2>

@@ -79,7 +79,7 @@ Admin requests carry the Supabase access token as a bearer token.
 | GET | `/api/admin/session` | Confirm admin access and return the handle |
 | POST | `/api/admin/logout` | End the local Auth session |
 | PUT | `/api/admin/password` | Set a password using an authenticated invite or recovery session |
-| GET / POST | `/api/admin/invitations` | List invitations or create one with `{guestName, displayName?, plusOne, mailingAddress?}` |
+| GET / POST | `/api/admin/invitations` | List invitations or create one with `{guestName, displayName?, plusOne, hasUnit?, mailingAddress}` |
 | PATCH | `/api/admin/invitations/{id}` | Rename, set or clear a display name, archive or restore |
 | GET / PUT | `/api/admin/invitations/{id}/guests/{guestId}/mailing-address` | View or save a guest’s private mailing address |
 | GET / POST | `/api/admin/invitations/{id}/code` | Re-open the permanent invitation code or save an older invitation's matching original code for printing |
@@ -130,7 +130,7 @@ database row IDs and archived invitations.
 Set `WEDDING_GUEST_ORIGINS` to the guest site's exact HTTPS origin. This origin
 can call the name lookup. The admin dashboard uses `WEDDING_ALLOWED_ORIGINS`.
 
-Enter an optional mailing address in **New invitation**. To see guest details, expand the invitation in **Guest list**. Choose **Edit** to unlock the name, display name, and mailing address for that guest, then save or cancel. Addresses are available only to authenticated wedding admins. Pagination controls appear at 10 or more matching invitations. The guest list shows 25 invitations per page by default and offers 10 or 50. Search and filter apply across the full list.
+Enter a complete mailing address in **New invitation** with street, city, state or region, postal code, and country. Add a unit number when applicable. Choose the relationship, languages spoken, and plus-one allowance. The role defaults to Guest and the display name defaults to the guest name. Select the preferred language when both English and Spanish are spoken. **Show QR** opens a dialog for the invitation link, code, and downloadable QR. To see guest details, expand the invitation in **Guest list**. Choose **Edit** to unlock the name, display name, and mailing address for that guest, then save or cancel. Addresses are available only to authenticated wedding admins. Pagination controls appear at 10 or more matching invitations. The guest list shows 25 invitations per page by default and offers 10 or 50. Search and filter apply across the full list.
 
 ### Guest wishes and profile photo
 

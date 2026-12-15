@@ -86,7 +86,10 @@ async function action(button, perform) {
 }
 
 function clearCode() {
-  byId('issued').hidden = true;
+  const dialog = byId('issued');
+  if (dialog.open) dialog.close();
+  delete dialog.dataset.invitationId;
+  byId('qr-feedback').textContent = '';
   byId('code').value = '';
   byId('invite-link').value = '';
   byId('download-qr').removeAttribute('href');
@@ -110,6 +113,7 @@ function inviteLink(code) {
 }
 
 function showCode(code, invitation) {
+  byId('invite-qr-title').textContent = 'QR code for ' + invitation.name;
   const link = inviteLink(code);
   byId('code-label').textContent = 'Invitation code for ' + invitation.name;
   byId('code').value = code;
@@ -138,9 +142,8 @@ function showCode(code, invitation) {
   download.href = canvas.toDataURL('image/png');
   download.download = 'rsvp-' + invitation.id + (link ? '' : '-preview') + '.png';
   byId('issued').dataset.invitationId = String(invitation.id);
-  byId('issued').hidden = false;
-  byId('code').focus();
-  byId('code').select();
+  byId('qr-feedback').textContent = '';
+  if (!byId('issued').open) byId('issued').showModal();
 }
 
 function update(invitation) {
@@ -273,7 +276,7 @@ const relationshipGroups = {
 const relationshipPeople = { bride: 'Bride', groom: 'Groom', both: 'Both' };
 const relationshipFields = ['relationship', 'relationshipTo', 'relationshipOther', 'partyRole', 'partyRoleOther'];
 const partyRoles = {
-  'maid-of-honor': 'Maid of honor', 'matron-of-honor': 'Matron of honor', 'best-man': 'Best man',
+  guest: 'Guest', 'maid-of-honor': 'Maid of honor', 'matron-of-honor': 'Matron of honor', 'best-man': 'Best man',
   bridesmaid: 'Bridesmaid', groomsman: 'Groomsman', 'flower-girl': 'Flower girl',
   'ring-bearer': 'Ring bearer', usher: 'Usher', officiant: 'Officiant', other: 'Other (write in)',
 };
@@ -287,6 +290,7 @@ function relationshipField(labelText, name, control) {
 
 const relationship = document.createElement('select');
 relationship.setAttribute('aria-label', 'Relationship to the couple');
+relationship.required = true;
 relationship.append(new Option('Choose relationship', ''));
 for (const [group, options] of Object.entries(relationshipGroups)) {
   const list = document.createElement('optgroup');
@@ -304,15 +308,15 @@ const relatedToField = relationshipField('Related to', 'relationshipTo', relatio
 const otherRelationshipField = relationshipField('Specify relationship', 'relationshipOther', relationshipOther);
 const partyRole = document.createElement('select');
 partyRole.setAttribute('aria-label', 'Wedding party role');
-partyRole.append(new Option('Choose role', ''));
+partyRole.required = true;
 for (const [value, label] of Object.entries(partyRoles)) partyRole.append(new Option(label, value));
 const partyRoleOther = document.createElement('input');
 partyRoleOther.maxLength = 100;
 const otherPartyRoleField = relationshipField('Specify wedding party role', 'partyRoleOther', partyRoleOther);
 byId('invite-relationship').append(
-  relationshipField('Relationship to the couple (optional)', 'relationship', relationship),
+  relationshipField('Relationship to the couple', 'relationship', relationship),
   relatedToField, otherRelationshipField,
-  relationshipField('Wedding party role (optional)', 'partyRole', partyRole), otherPartyRoleField,
+  relationshipField('Wedding party role', 'partyRole', partyRole), otherPartyRoleField,
 );
 
 function syncRelationship() {
@@ -331,10 +335,10 @@ function guestDisplayName(guest) {
   return guest.plusOne ? (guest.companionName || 'Plus-one') : guest.name;
 }
 
-function languageFields(parent) {
+function languageFields(parent, required = false) {
   const preferred = document.createElement('select');
   preferred.setAttribute('aria-label', 'Preferred language');
-  preferred.append(new Option('Use guest’s browser', ''), new Option('English', 'en'), new Option('Spanish', 'es'));
+  preferred.append(new Option(required ? 'Choose a language' : 'Use guest’s browser', ''), new Option('English', 'en'), new Option('Spanish', 'es'));
   const languages = document.createElement('fieldset');
   languages.className = 'invite-language-options';
   languages.append(node('legend', 'Languages spoken'));
@@ -350,8 +354,20 @@ function languageFields(parent) {
     choices[value] = input;
     languages.append(label);
   }
-  parent.append(relationshipField('Preferred language', 'preferredLanguage', preferred), languages);
+  const preferenceField = relationshipField('Preferred language', 'preferredLanguage', preferred);
+  function validateSpoken() {
+    if (!required) return;
+    const selected = Object.keys(choices).filter(value => choices[value].checked);
+    choices.en.setCustomValidity(selected.length ? '' : 'Choose at least one language spoken.');
+    preferenceField.hidden = preferred.disabled = selected.length < 2;
+    preferred.required = selected.length === 2;
+    if (selected.length < 2) preferred.value = '';
+  }
+  for (const input of Object.values(choices)) input.onchange = validateSpoken;
+  validateSpoken();
+  parent.append(languages, preferenceField);
   return {
+    validateSpoken,
     fill(data) {
       preferred.value = data.preferredLanguage ?? '';
       for (const [value, input] of Object.entries(choices)) input.checked = data.languagesSpoken?.includes(value) ?? false;
@@ -366,7 +382,28 @@ function readLanguageFields(formData) {
   };
 }
 
-languageFields(byId('invite-languages'));
+const inviteForm = byId('create-form');
+const inviteLanguages = languageFields(byId('invite-languages'), true);
+const { guestName, displayName, hasUnit, line2 } = inviteForm.elements;
+function syncUnit() {
+  byId('invite-unit-field').hidden = line2.disabled = !hasUnit.checked;
+  line2.required = hasUnit.checked;
+}
+hasUnit.onchange = syncUnit;
+let customDisplayName = false;
+guestName.oninput = () => {
+  if (!customDisplayName) displayName.value = guestName.value.trim();
+};
+displayName.oninput = () => { customDisplayName = Boolean(displayName.value.trim()); };
+displayName.onblur = () => {
+  if (!customDisplayName) displayName.value = guestName.value.trim();
+};
+inviteForm.addEventListener('reset', () => queueMicrotask(() => {
+  customDisplayName = false;
+  syncUnit();
+  inviteLanguages.validateSpoken();
+}));
+syncUnit();
 
 function guestDetailsEditor(invite, guest, individual) {
   const form = document.createElement('form');
@@ -750,13 +787,15 @@ byId('create-form').onsubmit = (event) => {
     const fields = new FormData(form);
     const mailingAddress = Object.fromEntries([...addressFields, ...relationshipFields].map((field) => [field, fields.get(field)]));
     Object.assign(mailingAddress, readLanguageFields(fields));
+    if (mailingAddress.languagesSpoken.length === 1) mailingAddress.preferredLanguage = mailingAddress.languagesSpoken[0];
     const data = await api('invitations', 'POST', {
-      guestName: fields.get('guestName'), displayName: fields.get('displayName'), plusOne: fields.has('plusOne'), mailingAddress,
+      guestName: fields.get('guestName'), displayName: fields.get('displayName'), plusOne: fields.get('plusOne') === 'yes', hasUnit: fields.has('hasUnit'), mailingAddress,
     });
     currentPage = 1;
     form.reset();
     byId('feedback').textContent = 'Invitation created.';
     update(data.invitation);
+    byId('invitations').closest('details').open = true;
     showCode(data.code, data.invitation);
   });
 };
@@ -764,12 +803,14 @@ byId('create-form').onsubmit = (event) => {
 async function copyField(field, label) {
   try {
     await navigator.clipboard.writeText(field.value);
-    byId('feedback').textContent = label + ' copied.';
+    byId('qr-feedback').textContent = label + ' copied.';
   } catch {
     field.select();
-    byId('feedback').textContent = 'Copy the selected ' + label.toLowerCase() + '.';
+    byId('qr-feedback').textContent = 'Copy the selected ' + label.toLowerCase() + '.';
   }
 }
+byId('close-qr').onclick = () => byId('issued').close();
+byId('issued').addEventListener('close', () => { if (!byId('issued').open) clearCode(); });
 byId('copy').onclick = () => copyField(byId('code'), 'Code');
 byId('copy-link').onclick = () => copyField(byId('invite-link'), 'Link');
 function firstPage() {

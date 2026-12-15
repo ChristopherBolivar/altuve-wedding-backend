@@ -21,7 +21,7 @@ const relationshipOptions = new Set([
 ]);
 
 const partyRoles = new Set([
-  'maid-of-honor', 'matron-of-honor', 'best-man', 'bridesmaid', 'groomsman',
+  'guest', 'maid-of-honor', 'matron-of-honor', 'best-man', 'bridesmaid', 'groomsman',
   'flower-girl', 'ring-bearer', 'usher', 'officiant', 'other',
 ]);
 
@@ -252,13 +252,25 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
       if (legacy ? ![0, 1].includes(plusOne) : typeof plusOne !== 'boolean') {
         throw new ApiError(422, 'Each guest can have one optional plus-one.');
       }
+      const address = mailingAddress(data.mailingAddress ?? {});
+      if (['line1', 'city', 'region', 'postalCode', 'country'].some(field => !address[field])) {
+        throw new ApiError(422, 'Enter a complete mailing address with street, city, state or region, postal code, and country.');
+      }
+      if (data.hasUnit === true && !address.line2) throw new ApiError(422, 'Enter the apartment, suite, or unit.');
+      if (!address.relationship) throw new ApiError(422, 'Choose the guest’s relationship to the couple.');
+      if (!address.languagesSpoken?.length) throw new ApiError(422, 'Choose at least one language spoken.');
+      if (address.languagesSpoken.length === 1) address.preferredLanguage = address.languagesSpoken[0];
+      if (!address.languagesSpoken.includes(address.preferredLanguage)) {
+        throw new ApiError(422, 'Choose the guest’s preferred language.');
+      }
+      address.partyRole ??= 'guest';
       const code = newCode();
       const digest = await codeHash(code);
       const invitation = await unwrap(db.rpc('wedding_create_invitation', {
         p_name: name, p_hash: digest, p_guests: [name], p_plus_ones: plusOne ? 1 : 0,
         p_code_encrypted: await codes.seal(code, digest),
-        p_mailing_address: mailingAddress(data.mailingAddress ?? {}),
-        p_display_name: clean(data.displayName ?? '', 120),
+        p_mailing_address: address,
+        p_display_name: clean(data.displayName ?? '', 120) || name,
       }));
       return { status: 201, body: { invitation, code } };
     }
