@@ -140,6 +140,17 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
     return allContent(await unwrap(db.from('wedding_content').select('section,content')));
   }
 
+  async function profilePhoto(id) {
+    const bucket = db.storage.from(PROFILE_BUCKET);
+    const key = String(id);
+    const { data: exists, error } = await bucket.exists(key);
+    if (error && !/not found|does not exist/i.test(error.message)) await unwrap({ error });
+    if (!exists) throw new ApiError(404, 'No profile photo has been added.');
+    const blob = await unwrap(bucket.download(key, { cache: 'no-store' }));
+    if (!Object.hasOwn(imageTypes, blob.type)) throw new ApiError(503, 'The profile photo could not be opened.');
+    return { raw: blob, mime: blob.type };
+  }
+
   async function upstreamAuth(path, method, data, token) {
     const headers = { apikey: anonKey };
     if (token) headers.Authorization = 'Bearer ' + token;
@@ -240,6 +251,10 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
       return path.endsWith('.csv')
         ? { raw: csv(invitations), mime: 'text/csv; charset=utf-8', filename: 'wedding-rsvps.csv' }
         : { body: { invitations } };
+    }
+    const photoId = /^\/api\/admin\/invitations\/(\d{1,10})\/profile-photo$/.exec(path)?.[1];
+    if (method === 'GET' && photoId && Number(photoId) <= 2147483647) {
+      return profilePhoto(Number(photoId));
     }
     if (method === 'POST' && path === '/api/admin/invitations') {
       const data = await jsonBody(request);
@@ -424,16 +439,9 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
     }
     if (path === '/api/invites/profile-photo' && ['GET', 'PUT', 'DELETE'].includes(method)) {
       const invite = await activeInvitation(token);
+      if (method === 'GET') return profilePhoto(invite.id);
       const key = String(invite.id);
       const bucket = db.storage.from(PROFILE_BUCKET);
-      if (method === 'GET') {
-        const { data: exists, error } = await bucket.exists(key);
-        if (error && !/not found|does not exist/i.test(error.message)) await unwrap({ error });
-        if (!exists) throw new ApiError(404, 'No profile photo has been added.');
-        const blob = await unwrap(bucket.download(key, { cache: 'no-store' }));
-        if (!Object.hasOwn(imageTypes, blob.type)) throw new ApiError(503, 'The profile photo could not be opened.');
-        return { raw: blob, mime: blob.type };
-      }
       if (method === 'DELETE') {
         await unwrap(bucket.remove([key]));
         return { body: { removed: true } };

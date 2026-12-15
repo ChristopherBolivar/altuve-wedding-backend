@@ -53,6 +53,7 @@ function signedIn(value) {
   if (!value) {
     invitations = [];
     currentPage = 1;
+    invitePhotoObserver.disconnect();
     byId('invitations').replaceChildren();
     byId('stats').replaceChildren();
     clearCode();
@@ -551,6 +552,35 @@ function guestResponse(guest, showName) {
   return row;
 }
 
+async function showInvitePhoto(name, id) {
+  try {
+    const response = await request('invitations/' + id + '/profile-photo');
+    const blob = await response.blob();
+    if (!name.isConnected) return;
+    const photo = document.createElement('img');
+    photo.className = 'invitation-avatar';
+    photo.alt = '';
+    photo.width = photo.height = 22;
+    const url = URL.createObjectURL(blob);
+    photo.onload = () => {
+      URL.revokeObjectURL(url);
+      if (name.isConnected) name.prepend(photo);
+    };
+    photo.onerror = () => URL.revokeObjectURL(url);
+    photo.src = url;
+  } catch {
+    // Invitations without a photo keep the plain name.
+  }
+}
+
+const invitePhotoObserver = new IntersectionObserver((entries, observer) => {
+  for (const { isIntersecting, target } of entries) {
+    if (!isIntersecting) continue;
+    observer.unobserve(target);
+    showInvitePhoto(target, target.closest('.invitation').dataset.id);
+  }
+});
+
 function invitationDetails(invite) {
   const details = document.createElement('details');
   details.className = 'invitation';
@@ -560,7 +590,10 @@ function invitationDetails(invite) {
   const individual = namedGuests.length === 1;
   const state = individual ? rsvpStatus(namedGuests[0]) : null;
   const summary = document.createElement('summary');
-  summary.append(node('strong', invite.name));
+  const name = node('strong', invite.name);
+  name.className = 'invitation-name';
+  invitePhotoObserver.observe(name);
+  summary.append(name);
   const badges = document.createElement('span');
   badges.className = 'invitation-badges';
   const status = individual ? rsvpLabels[state] : (invite.respondedAt ? 'Responded' : 'Pending');
@@ -711,6 +744,7 @@ function invitationDetails(invite) {
 }
 
 function renderInvitations() {
+  invitePhotoObserver.disconnect();
   const container = byId('invitations');
   const open = new Set(Array.from(container.querySelectorAll('details[open]'), (item) => item.dataset.id));
   const query = byId('search').value.trim().toLowerCase();
