@@ -596,6 +596,12 @@ function invitationDetails(invite) {
   summary.append(name);
   const badges = document.createElement('span');
   badges.className = 'invitation-badges';
+  const copyLink = node('button', '');
+  copyLink.type = 'button';
+  copyLink.className = 'invitation-link-icon';
+  copyLink.setAttribute('aria-label', 'Copy invitation link for ' + invite.name);
+  copyLink.title = 'Copy invitation link';
+  if (!invite.archived && inviteLink('')) badges.append(copyLink);
   const status = individual ? rsvpLabels[state] : (invite.respondedAt ? 'Responded' : 'Pending');
   badges.append(statusBadge(status, state === 'attending' ? 'accepted' : 'neutral'));
   if (invite.archived) badges.append(statusBadge('Archived', 'neutral'));
@@ -711,19 +717,70 @@ function invitationDetails(invite) {
   const codeActions = document.createElement('div');
   codeActions.className = 'actions';
   codeActions.append(codeSave, codeCancel);
-  codeForm.append(node('p', 'This older invitation needs its original code to show a QR.'), codeLabel, codeActions);
+  const codeHelp = node('p', '');
+  codeForm.append(codeHelp, codeLabel, codeActions);
+  let copyAfterRecovery = false;
+  function recoverCode(forCopy) {
+    copyAfterRecovery = forCopy;
+    codeHelp.textContent = 'Enter the original code to ' + (forCopy ? 'copy the invitation link.' : 'show the QR code.');
+    codeSave.textContent = forCopy ? 'Save code and copy link' : 'Show QR';
+    details.open = true;
+    codeForm.hidden = false;
+    codeInput.focus();
+  }
+  async function copyInvitationLink(codeRequest) {
+    const inviteLinkData = codeRequest.then(data => ({ ...data, link: inviteLink(data.code) }));
+    // Start clipboard access in the click handler while the original code is fetched.
+    const clipboard = navigator.clipboard;
+    const richCopy = clipboard?.write && typeof ClipboardItem === 'function'
+      ? Promise.resolve().then(() => clipboard.write([new ClipboardItem({
+        'text/plain': inviteLinkData.then(({ link }) => new Blob([link], { type: 'text/plain' })),
+      })])).then(() => true, () => false)
+      : Promise.resolve(false);
+    const [data, copied] = await Promise.all([inviteLinkData, richCopy]);
+    if (!copied) {
+      try {
+        await clipboard.writeText(data.link);
+      } catch {
+        showCode(data.code, data.invitation);
+        byId('qr-feedback').textContent = 'Select and copy the RSVP link.';
+        byId('invite-link').focus();
+        byId('invite-link').select();
+        return;
+      }
+    }
+    byId('feedback').textContent = 'Invitation link copied for ' + invite.name + '.';
+    copyLink.classList.add('is-copied');
+    setTimeout(() => copyLink.classList.remove('is-copied'), 1800);
+  }
   codeCancel.onclick = () => {
     codeForm.reset();
     codeForm.hidden = true;
-    qr.focus();
+    (copyAfterRecovery ? copyLink : qr).focus();
   };
   codeForm.onsubmit = (event) => {
     event.preventDefault();
     action(codeSave, async () => {
-      const data = await api(path + '/code', 'POST', { code: codeInput.value });
+      const codeRequest = api(path + '/code', 'POST', { code: codeInput.value });
+      if (copyAfterRecovery) await copyInvitationLink(codeRequest);
+      else {
+        const data = await codeRequest;
+        showCode(data.code, data.invitation);
+      }
       codeForm.reset();
       codeForm.hidden = true;
-      showCode(data.code, data.invitation);
+    });
+  };
+  copyLink.onclick = event => {
+    event.preventDefault();
+    event.stopPropagation();
+    action(copyLink, async () => {
+      try {
+        await copyInvitationLink(api(path + '/code'));
+      } catch (error) {
+        if (error.status !== 409) throw error;
+        recoverCode(true);
+      }
     });
   };
   qr.onclick = () => action(qr, async () => {
@@ -732,8 +789,7 @@ function invitationDetails(invite) {
       showCode(data.code, data.invitation);
     } catch (error) {
       if (error.status !== 409) throw error;
-      codeForm.hidden = false;
-      codeInput.focus();
+      recoverCode(false);
     }
   });
   remove.onclick = () => reviewDeletion(invite);

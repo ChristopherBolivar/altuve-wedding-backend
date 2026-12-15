@@ -72,6 +72,12 @@ label.checkbox { display: flex; align-items: center; gap: 8px; }
 .invitation-name { display: flex; align-items: center; gap: 7px; }
 .invitation-avatar { flex: none; width: 22px; height: 22px; border-radius: 50%; object-fit: cover; }
 .invitation summary .invitation-badges { display: flex; flex-wrap: wrap; gap: 5px; margin: 0; }
+.invitation-link-icon { display: inline-grid; place-items: center; position: relative; width: 32px; min-height: 30px; padding: 0; }
+.invitation-link-icon::before, .invitation-link-icon::after { content: ''; position: absolute; width: 10px; height: 5px; border: 1.5px solid currentColor; border-radius: 5px; transform: rotate(-45deg); }
+.invitation-link-icon::before { translate: -3px 3px; }
+.invitation-link-icon::after { translate: 3px -3px; }
+.invitation-link-icon.is-copied::before { content: '✓'; width: auto; height: auto; border: 0; translate: none; transform: none; }
+.invitation-link-icon.is-copied::after { content: none; }
 .invitation summary .rsvp-status { display: inline-block; margin: 0; padding: 3px 8px; border-radius: 5px; white-space: nowrap; }
 .rsvp-status.accepted { background: #dbe9de; color: #234b30; }
 .rsvp-status.neutral { background: #eff0e9; color: #4d5b50; }
