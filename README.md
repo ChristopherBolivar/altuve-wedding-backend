@@ -138,7 +138,7 @@ The invitation page uses its permanent bearer code to load and save the RSVP
 and private wish. The profile photo is optional and belongs to that invitation.
 The dashboard displays the wish when an admin expands the invitation.
 
-- `GET / PUT /api/invites/wishes` reads or saves `{message}` up to 1,000 characters.
+- `GET / PUT /api/invites/wishes` reads or saves `{message, publicConsent}` up to 1,000 characters. Consent defaults to false, including for messages saved before the public-display notice.
 - `GET / PUT / DELETE /api/invites/profile-photo` reads, replaces or removes the
   invitation’s JPEG, PNG, GIF or WebP profile photo, up to 4 MiB.
 - `GET /api/admin/invitations/{id}/wish` reads the message for an authenticated admin.

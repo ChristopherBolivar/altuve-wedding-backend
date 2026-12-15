@@ -308,7 +308,7 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
 
   async function activeInvitation(token) {
     if (!token || !/^[A-Za-z0-9_-]{24,100}$/.test(token)) throw new ApiError(404, 'Invitation code is invalid or inactive.');
-    const invite = await unwrap(db.from('invitations').select('id,name,display_name,guest_wish')
+    const invite = await unwrap(db.from('invitations').select('id,name,display_name,guest_wish,wish_public_consent')
       .eq('token_hash', await codeHash(token)).eq('archived', false).maybeSingle());
     if (!invite) throw new ApiError(404, 'Invitation code is invalid or inactive.');
     return invite;
@@ -328,12 +328,15 @@ export function createHandler({ db, url, anonKey, allowedOrigins, guestOrigins =
     }
     if (path === '/api/invites/wishes' && ['GET', 'PUT'].includes(method)) {
       const invite = await activeInvitation(token);
-      if (method === 'GET') return { body: { message: invite.guest_wish } };
-      const { message } = await jsonBody(request);
-      const updated = await unwrap(db.from('invitations').update({ guest_wish: clean(message, 1000) })
-        .eq('id', invite.id).eq('archived', false).select('guest_wish').maybeSingle());
+      if (method === 'GET') return { body: { message: invite.guest_wish, publicConsent: invite.wish_public_consent } };
+      const { message, publicConsent } = await jsonBody(request);
+      if (publicConsent !== undefined && typeof publicConsent !== 'boolean') throw new ApiError(422, 'Public wish consent must be true or false.');
+      const wish = clean(message, 1000);
+      const updated = await unwrap(db.from('invitations')
+        .update({ guest_wish: wish, wish_public_consent: Boolean(wish && publicConsent) })
+        .eq('id', invite.id).eq('archived', false).select('guest_wish,wish_public_consent').maybeSingle());
       if (!updated) throw new ApiError(404, 'Invitation code is invalid or inactive.');
-      return { body: { message: updated.guest_wish } };
+      return { body: { message: updated.guest_wish, publicConsent: updated.wish_public_consent } };
     }
     if (path === '/api/invites/profile-photo' && ['GET', 'PUT', 'DELETE'].includes(method)) {
       const invite = await activeInvitation(token);
