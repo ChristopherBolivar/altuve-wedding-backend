@@ -384,12 +384,7 @@ function readLanguageFields(formData) {
 
 const inviteForm = byId('create-form');
 const inviteLanguages = languageFields(byId('invite-languages'), true);
-const { guestName, displayName, hasUnit, line2 } = inviteForm.elements;
-function syncUnit() {
-  byId('invite-unit-field').hidden = line2.disabled = !hasUnit.checked;
-  line2.required = hasUnit.checked;
-}
-hasUnit.onchange = syncUnit;
+const { guestName, displayName } = inviteForm.elements;
 let customDisplayName = false;
 guestName.oninput = () => {
   if (!customDisplayName) displayName.value = guestName.value.trim();
@@ -400,10 +395,8 @@ displayName.onblur = () => {
 };
 inviteForm.addEventListener('reset', () => queueMicrotask(() => {
   customDisplayName = false;
-  syncUnit();
   inviteLanguages.validateSpoken();
 }));
-syncUnit();
 
 function guestDetailsEditor(invite, guest, individual) {
   const form = document.createElement('form');
@@ -789,7 +782,7 @@ byId('create-form').onsubmit = (event) => {
     Object.assign(mailingAddress, readLanguageFields(fields));
     if (mailingAddress.languagesSpoken.length === 1) mailingAddress.preferredLanguage = mailingAddress.languagesSpoken[0];
     const data = await api('invitations', 'POST', {
-      guestName: fields.get('guestName'), displayName: fields.get('displayName'), plusOne: fields.get('plusOne') === 'yes', hasUnit: fields.has('hasUnit'), mailingAddress,
+      guestName: fields.get('guestName'), displayName: fields.get('displayName'), plusOne: fields.get('plusOne') === 'yes', mailingAddress,
     });
     currentPage = 1;
     form.reset();
